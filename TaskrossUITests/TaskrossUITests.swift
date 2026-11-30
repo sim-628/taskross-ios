@@ -2,13 +2,48 @@ import XCTest
 
 @MainActor
 final class TaskrossUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(dark: Bool = false, guest: Bool = true) -> XCUIApplication {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["TASKROSS_UI_TEST_LIBRARY"] = UUID().uuidString
+        if dark { app.launchEnvironment["TASKROSS_UI_TEST_APPEARANCE"] = "dark" }
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        if guest {
+            app.buttons["login.options"].tap()
+            app.buttons["Continue without signing in"].tap()
+        }
         return app
+    }
+
+    func testWelcomeGoogleLoginAndGuestChoice() {
+        let app = launch(guest: false)
+        let google = app.buttons["login.google"]
+        XCTAssertTrue(google.waitForExistence(timeout: 5))
+        XCTAssertEqual(google.label, "Sign in with Google")
+        snapshot("Taskross-Login", app)
+        app.buttons["login.options"].tap()
+        app.buttons["Continue without signing in"].tap()
+        XCTAssertTrue(app.buttons["topic.example.wave"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["topic.example.wave"].waitForExistence(timeout: 5))
+        app.buttons["library.options"].tap()
+        app.buttons["账号与空间"].tap()
+        XCTAssertTrue(google.waitForExistence(timeout: 5))
+        google.tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let cancel = system.alerts.buttons.matching(NSPredicate(format:
+            "label IN %@", ["Cancel", "取消", "Don’t Allow", "不允许"])).firstMatch
+        if cancel.waitForExistence(timeout: 4) { cancel.tap() }
+        else {
+            let browserCancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消", "Done", "完成"])).firstMatch
+            XCTAssertTrue(browserCancel.waitForExistence(timeout: 8))
+            browserCancel.tap()
+        }
+        XCTAssertTrue(google.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["login.options"].isEnabled)
     }
 
     private func snapshot(_ name: String, _ app: XCUIApplication) {
@@ -26,8 +61,58 @@ final class TaskrossUITests: XCTestCase {
         wave.tap()
         XCTAssertTrue(app.staticTexts["神奈川冲浪里"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["大都会艺术博物馆 · 馆藏资料"].exists)
-        XCTAssertTrue(app.buttons["detail.add"].exists)
+        let trailing = app.navigationBars.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.midX > app.frame.midX }
+        XCTAssertEqual(trailing.map(\.identifier), ["detail.options"])
         snapshot("Taskross-Topic", app)
+    }
+
+    func testTaskSelectionInDarkAppearance() {
+        let app = launch(dark: true)
+        app.buttons["topic.example.wave"].tap()
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.buttons["Task"].waitForExistence(timeout: 6))
+        XCTAssertTrue(bar.buttons["Task"].isSelected)
+        snapshot("Taskross-Topic-Dark", app)
+        bar.buttons["Files"].tap()
+        XCTAssertTrue(bar.buttons["Files"].isSelected)
+        snapshot("Taskross-Files-Dark", app)
+        bar.buttons["搜索"].tap()
+        XCTAssertTrue(app.textFields["topic.searchField"].waitForExistence(timeout: 5))
+        snapshot("Taskross-Search-Dark", app)
+    }
+
+    func testTaskTitleMovesToNavigationBarWhenScrolledPast() {
+        let app = launch()
+        app.buttons["topic.example.wave"].tap()
+        let title = "北斋版画中的海浪"
+        let inline = app.navigationBars.staticTexts[title]
+        XCTAssertTrue(app.staticTexts["detail.heading"].waitForExistence(timeout: 5))
+        XCTAssertFalse(inline.exists)
+        app.buttons["detail.options"].tap()
+        app.buttons["添加记录"].tap()
+        app.buttons["背景"].tap()
+        app.descendants(matching: .any)["record.body"].firstMatch.tap()
+        app.typeText(String(repeating: "Study.\n", count: 32))
+        app.buttons["record.save"].tap()
+        XCTAssertTrue(app.buttons["detail.options"].waitForExistence(timeout: 5))
+        let scroll = app.scrollViews.firstMatch
+        let heading = app.staticTexts["detail.heading"]
+        let navigation = app.navigationBars.firstMatch
+        func dragUp(_ amount: CGFloat) {
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -amount)),
+                        withVelocity: .slow, thenHoldForDuration: 0.4)
+        }
+        dragUp((heading.frame.maxY - navigation.frame.maxY) / 2)
+        XCTAssertGreaterThan(heading.frame.maxY, navigation.frame.maxY)
+        XCTAssertFalse(inline.exists)
+        snapshot("Taskross-Gradient", app)
+        dragUp(heading.frame.maxY - navigation.frame.maxY + 24)
+        XCTAssertTrue(inline.waitForExistence(timeout: 5))
+        snapshot("Taskross-Scrolled", app)
+        for _ in 0..<3 where inline.exists { scroll.swipeDown() }
+        XCTAssertFalse(inline.exists)
+        XCTAssertTrue(app.staticTexts["detail.heading"].isHittable)
     }
 
     func testCreateRecordToggleAndSearchAfterRelaunch() {
@@ -41,11 +126,15 @@ final class TaskrossUITests: XCTestCase {
         app.typeText(title)
         app.buttons["composer.action"].tap()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 7))
-        composer.tap()
+        app.buttons["detail.options"].tap()
+        app.buttons["添加记录"].tap()
+        app.buttons["背景"].tap()
+        app.descendants(matching: .any)["record.body"].firstMatch.tap()
         app.typeText(note)
-        app.buttons["composer.action"].tap()
+        app.buttons["record.save"].tap()
         XCTAssertTrue(app.staticTexts[note].waitForExistence(timeout: 6))
-        app.buttons["detail.add"].tap()
+        app.buttons["detail.options"].tap()
+        app.buttons["添加记录"].tap()
         app.buttons["待办"].tap()
         let field = app.textFields["record.title"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -84,10 +173,65 @@ final class TaskrossUITests: XCTestCase {
         app.buttons["最近删除"].tap()
         XCTAssertTrue(wave.waitForExistence(timeout: 6))
         wave.tap()
+        app.buttons["detail.options"].tap()
         app.buttons["恢复主题"].tap()
         XCTAssertTrue(options.waitForExistence(timeout: 6))
         options.tap()
         app.buttons["全部主题"].tap()
         XCTAssertTrue(wave.waitForExistence(timeout: 6))
+    }
+
+    func testTaskTabsAndSearchStayInsideCurrentTopic() {
+        let app = launch()
+        app.buttons["topic.example.wave"].tap()
+        let systemTabs = app.tabBars.firstMatch
+        let bar = systemTabs.exists ? systemTabs : app.toolbars.containing(.button, identifier: "Files").firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        let task = bar.buttons["Task"]
+        let chats = bar.buttons["Chats"]
+        let files = bar.buttons["Files"]
+        let search = bar.buttons["搜索"]
+        XCTAssertTrue(task.isSelected)
+        XCTAssertTrue(task.images["inset.filled.circle"].exists)
+        XCTAssertTrue(chats.images["person"].exists)
+        XCTAssertTrue(files.images["document"].exists)
+        XCTAssertLessThan(task.images["inset.filled.circle"].frame.width, 26)
+        XCTAssertLessThan(search.images["magnifyingglass"].frame.width, 27)
+        XCTAssertLessThan(task.frame.midX, chats.frame.midX)
+        XCTAssertLessThan(chats.frame.midX, files.frame.midX)
+        XCTAssertGreaterThan(search.frame.minX - files.frame.maxX, 4)
+        XCTAssertEqual(search.frame.width, search.frame.height, accuracy: 2)
+        XCTAssertGreaterThan(task.frame.midY, app.frame.height * 0.75)
+        XCTAssertEqual(search.frame.midY, task.frame.midY, accuracy: 10)
+        chats.tap()
+        XCTAssertTrue(app.staticTexts["暂无关联对话"].waitForExistence(timeout: 5))
+        XCTAssertTrue(task.images["circle"].exists)
+        XCTAssertTrue(chats.images["person.fill"].exists)
+        files.tap()
+        XCTAssertTrue(app.buttons["大都会艺术博物馆 · 馆藏资料"].waitForExistence(timeout: 5))
+        let fileCard = app.buttons["大都会艺术博物馆 · 馆藏资料"]
+        XCTAssertEqual(fileCard.frame.height, 72, accuracy: 1)
+        XCTAssertEqual(fileCard.frame.width, app.frame.width - 48, accuracy: 1)
+        snapshot("Taskross-Files", app)
+        XCTAssertTrue(files.images["document.fill"].exists)
+        XCTAssertTrue(chats.images["person"].exists)
+        XCTAssertFalse(app.staticTexts["神奈川冲浪里"].exists)
+        search.tap()
+        let field = app.textFields["topic.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        app.typeText("metmuseum")
+        XCTAssertTrue(app.buttons["大都会艺术博物馆 · 馆藏资料"].waitForExistence(timeout: 5))
+        let film = app.buttons["topic.example.screening"]
+        if !film.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        film.tap()
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        XCTAssertTrue(task.isSelected)
+        search.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        app.typeText("metmuseum")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "metmuseum")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["大都会艺术博物馆 · 馆藏资料"].exists)
     }
 }

@@ -1,3 +1,4 @@
+import GoogleSignIn
 import SwiftUI
 
 @main
@@ -7,6 +8,7 @@ struct TaskrossApp: App {
     private let restoreSession: Bool
 
     init() {
+        MacoFont.configureBars()
         #if DEBUG
         if let raw = ProcessInfo.processInfo.environment["TASKROSS_UI_TEST_LIBRARY"], let id = UUID(uuidString: raw),
            let defaults = UserDefaults(suiteName: "TaskrossUITests.\(id)") {
@@ -31,13 +33,21 @@ struct TaskrossApp: App {
                             Label(note, systemImage: "wifi.exclamationmark")
                         } actions: {
                             Button("重新连接") { Task { await store.resume() } }
-                            Button("打开本机示例空间") { store.select(nil) }
+                            Button("打开本机示例空间") { store.continueLocally() }
                         }
                     } else { ProgressView() }
+                } else if store.needsSignIn {
+                    GoogleLoginView()
                 } else { LibraryRoot().id(store.scope) }
             }
             .environment(store)
+            .font(.maco(.body))
+            .tint(.primary)
+            #if DEBUG
+            .preferredColorScheme(!restoreSession && ProcessInfo.processInfo.environment["TASKROSS_UI_TEST_APPEARANCE"] == "dark" ? .dark : nil)
+            #endif
             .defaultAppStorage(preferences)
+            .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
             .task { if restoreSession { await store.resume() } }
         }
     }

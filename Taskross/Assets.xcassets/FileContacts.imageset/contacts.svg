@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Attachment icon &#194;&#183; Fixed 32&#195;&#151;40">
+<rect x="0.25" y="0.25" width="31.5" height="39.5" rx="5.75" fill="white"/>
+<rect x="0.25" y="0.25" width="31.5" height="39.5" rx="5.75" stroke="#E1E1E5" stroke-width="0.5"/>
+<circle id="Contact &#194;&#183; Head" cx="16" cy="13" r="4" fill="#237BF0"/>
+<path id="Contact &#194;&#183; Shoulders" d="M8 26C8 18 24 18 24 26H8Z" fill="#237BF0"/>
+<rect id="Contact &#194;&#183; Details" x="8" y="32" width="16" height="2.5" rx="1.25" fill="#FF7114"/>
+</g>
+</svg>

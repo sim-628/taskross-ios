@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "filename": "GoogleMark.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "GoogleMark@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "GoogleMark@3x.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "template-rendering-intent": "original"
+  }
+}

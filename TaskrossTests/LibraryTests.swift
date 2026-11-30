@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class LibraryTests: XCTestCase {
+    func testChatListUsesDistinctSessionSourcesFromVisibleRecords() {
+        let task = Topic(title: "Archive")
+        let session = Entry.Source(system: "agent_session", externalId: "thread-1", url: "https://example.org/conversations/1")
+        let note = Entry(taskId: task.id, title: "Print study", source: session)
+        let file = Entry(taskId: task.id, name: "Scan", source: session)
+        let deleted = Entry(taskId: task.id, deletedAt: Date(), title: "Earlier session",
+                            source: .init(system: "agent_session", externalId: "thread-2", url: nil))
+        let email = Entry(taskId: task.id, title: "Mail", source: .init(system: "mail", externalId: "inbox-1", url: nil))
+        let detail = TopicDetail(task: task, context: RecordPage(items: [note, deleted, email]), files: RecordPage(items: [file]))
+
+        let chats = detail.chatSources(deleted: false)
+        XCTAssertEqual(chats.map(\.title), ["Print study"])
+        XCTAssertEqual(chats.first?.url?.absoluteString, session.url)
+        XCTAssertEqual(detail.chatSources(deleted: true).map(\.id), ["thread-2"])
+    }
+
     func testLocalRecordsPersistWithTheirOwnVersionsAndRestoreSeparately() async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

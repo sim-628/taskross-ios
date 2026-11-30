@@ -74,6 +74,7 @@ private struct EntryForm {
 struct EntryEditor: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let type: EntryType
     let topic: String
     @State private var base: Entry?
@@ -81,6 +82,7 @@ struct EntryEditor: View {
     @State private var note: String?
     @State private var busy = false
     @State private var conflict: Entry?
+    @State private var voice = VoiceInput()
 
     init(type: EntryType, topic: String, existing: Entry?) {
         self.type = type
@@ -96,7 +98,20 @@ struct EntryEditor: View {
                     TextField(type == .files ? "名称" : (type == .context ? "标题（可选）" : "标题"), text: $form.title)
                         .accessibilityIdentifier("record.title")
                     if type == .context {
-                        TextField("背景", text: $form.body, axis: .vertical).lineLimit(4...10)
+                        HStack(alignment: .firstTextBaseline) {
+                            TextField("背景", text: $form.body, axis: .vertical).lineLimit(4...10)
+                                .accessibilityIdentifier("record.body")
+                            Button {
+                                if voice.active { voice.stop() }
+                                else {
+                                    let prefix = form.body
+                                    Task { await voice.start { form.body = prefix + $0 } }
+                                }
+                            } label: { Image(systemName: voice.active ? "stop.fill" : "mic.fill") }
+                            .buttonStyle(.borderless).disabled(busy || voice.starting)
+                            .accessibilityLabel(voice.active ? "结束听写" : "听写")
+                        }
+                        if let note = voice.note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
                     } else {
                         if type == .files && base?.kind != "upload" {
                             TextField("https://", text: $form.link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -140,7 +155,7 @@ struct EntryEditor: View {
                         }
                     }
                 }
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
             }
             .navigationTitle((base == nil ? "添加" : "编辑") + (type == .files && base == nil ? "链接" : type.label))
             .navigationBarTitleDisplayMode(.inline)
@@ -151,6 +166,8 @@ struct EntryEditor: View {
                 }
             }
         }.interactiveDismissDisabled(busy)
+            .onDisappear { voice.stop() }
+            .onChange(of: phase) { _, phase in if phase == .background { voice.stop() } }
     }
 
     private var valid: Bool {

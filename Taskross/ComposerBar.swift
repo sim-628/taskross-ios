@@ -109,12 +109,12 @@ struct ComposerBar<Leading: View>: View {
     var body: some View {
         VStack(spacing: 6) {
             if let note = voice.note {
-                Text(note).font(.footnote).foregroundStyle(.secondary)
+                Text(note).font(.maco(.footnote)).foregroundStyle(.secondary)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 leading()
                 TextField(voice.active ? "正在听写…" : placeholder, text: $text, axis: .vertical)
-                    .font(.body).lineLimit(1...4).focused($focused)
+                    .font(.maco(.body)).lineLimit(1...4).focused($focused)
                     .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44)
                     .glass(Capsule(), interactive: false)
                     .accessibilityIdentifier("composer.field")

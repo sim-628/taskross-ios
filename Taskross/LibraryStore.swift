@@ -24,11 +24,12 @@ final class LibraryStore {
     private(set) var revision = 0
     private(set) var awaitingSession = false
     private(set) var sessionNotice: String?
-    var needsSignIn = false
+    private(set) var usingGuestSpace: Bool
     var notice: String?
     var filter: LibraryFilter = .all
     var query = ""
 
+    var needsSignIn: Bool { account == nil && !usingGuestSpace }
     var isLocal: Bool { workspace == nil }
     var writable: Bool { workspace?.writable ?? true }
     var scope: String { workspace.map { "\(account?.id ?? "")/\($0.id)" } ?? "local" }
@@ -39,6 +40,10 @@ final class LibraryStore {
         self.defaults = defaults
         self.directory = directory ?? URL.applicationSupportDirectory.appending(path: "Taskross", directoryHint: .isDirectory)
         let url = self.directory.appending(path: "LocalLibrary.json")
+        let guestKey = "taskross.usingGuestSpace"
+        let existingGuest = defaults.object(forKey: guestKey) as? Bool ?? FileManager.default.fileExists(atPath: url.path)
+        usingGuestSpace = existingGuest
+        defaults.set(existingGuest, forKey: guestKey)
         do {
             let data = try Data(contentsOf: url)
             local = try Wire.decoder.decode(LocalLibrary.self, from: data)
@@ -59,7 +64,6 @@ final class LibraryStore {
         self.api.sessionExpired = { [weak self] in
             guard let self, self.account != nil || self.awaitingSession else { return }
             self.clearAccount()
-            self.needsSignIn = true
         }
     }
 
@@ -92,7 +96,7 @@ final class LibraryStore {
                 let selected = previous == "local" ? nil : (spaces.first { $0.id == previous } ?? spaces.first)
                 activate(selected)
             } else if account != nil || awaitingSession {
-                clearAccount(); needsSignIn = true
+                clearAccount()
             }
             awaitingSession = false
         } catch {
@@ -103,12 +107,40 @@ final class LibraryStore {
     }
 
     func signIn(email: String, password: String) async throws {
-        accountGeneration = UUID()
+        let generation = UUID()
+        accountGeneration = generation
         let user = try await api.signIn(email: email, password: password)
+        try await enterAccount(user, generation: generation)
+    }
+
+    func signIn(googleIDToken: String, nonce: String) async throws {
+        let generation = UUID()
+        accountGeneration = generation
+        let user = try await api.signIn(googleIDToken: googleIDToken, nonce: nonce)
+        try await enterAccount(user, generation: generation)
+    }
+
+    private func enterAccount(_ user: Account, generation: UUID) async throws {
+        let spaces = try await api.workspaces()
+        guard generation == accountGeneration else { throw CancellationError() }
         account = user
-        workspaces = try await api.workspaces()
-        activate(workspaces.first { $0.id == defaults.string(forKey: "space.\(user.id)") } ?? workspaces.first)
-        needsSignIn = false
+        workspaces = spaces
+        awaitingSession = false
+        activate(spaces.first { $0.id == defaults.string(forKey: "space.\(user.id)") } ?? spaces.first)
+    }
+
+    func continueLocally() {
+        select(nil)
+        setGuestSpace(true)
+    }
+
+    func showLogin() {
+        setGuestSpace(false)
+    }
+
+    private func setGuestSpace(_ value: Bool) {
+        usingGuestSpace = value
+        defaults.set(value, forKey: "taskross.usingGuestSpace")
     }
 
     func refreshSpaces() async throws {
@@ -134,6 +166,7 @@ final class LibraryStore {
 
     private func clearAccount() {
         accountGeneration = UUID()
+        setGuestSpace(false)
         account = nil
         workspaces = []
         awaitingSession = false

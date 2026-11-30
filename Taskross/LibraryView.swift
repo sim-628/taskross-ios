@@ -52,8 +52,8 @@ struct TopicCard: View {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 5) {
                         stamp
-                        Text(topic.title).font(.headline).foregroundStyle(.primary).lineLimit(2)
-                        if !snippet.isEmpty { Text(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                        Text(topic.title).font(.maco(.headline)).foregroundStyle(.primary).lineLimit(2)
+                        if !snippet.isEmpty { Text(snippet).font(.maco(.subheadline)).foregroundStyle(.secondary).lineLimit(2) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if art != nil || thumbnail != nil { photo.frame(width: 66, height: 66).clipShape(.rect(cornerRadius: 16)) }
                 }.padding(16)
@@ -71,7 +71,7 @@ struct TopicCard: View {
                         photo.clipShape(.rect(cornerRadius: 22)).padding(6).padding(.top, 4)
                     } else {
                         if !snippet.isEmpty {
-                            Text(snippet).font(.subheadline).foregroundStyle(.secondary)
+                            Text(snippet).font(.maco(.subheadline)).foregroundStyle(.secondary)
                                 .lineSpacing(2).lineLimit(5).padding(.horizontal, 19).padding(.top, 8)
                         }
                         Spacer(minLength: 14)
@@ -93,7 +93,7 @@ struct TopicCard: View {
     private var stamp: some View {
         HStack(spacing: 4) {
             if pinned { Image(systemName: "pin.fill").font(.caption2) }
-            Text(Self.dateText(topic.lastActivityAt)).font(.caption.weight(.medium))
+            Text(Self.dateText(topic.lastActivityAt)).font(.maco(.caption).weight(.medium))
         }.foregroundStyle(.secondary)
     }
 
@@ -101,7 +101,7 @@ struct TopicCard: View {
         VStack(alignment: .leading, spacing: 5) {
             stamp.environment(\.colorScheme, light ? .dark : scheme)
             Text(topic.title)
-                .font(.system(.title3, weight: .bold)).tracking(-0.65)
+                .font(.maco(.title3).bold()).tracking(-0.65)
                 .foregroundStyle(light ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -167,7 +167,7 @@ struct LibraryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let filterTitle {
-                        Text(filterTitle).font(.title.bold()).padding(.top, 10).padding(.bottom, 6)
+                        Text(filterTitle).font(.maco(.title).bold()).padding(.top, 10).padding(.bottom, 6)
                     }
                     if ordered.isEmpty {
                         if store.loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 120) }
@@ -200,14 +200,16 @@ struct LibraryView: View {
             .refreshable { await reloadAll() }
             if let notice = store.notice {
                 VStack { Spacer(); Button { Task { await reloadAll() } } label: {
-                    Label(notice, systemImage: "arrow.clockwise").font(.footnote).padding(10).glass(Capsule())
+                    Label(notice, systemImage: "arrow.clockwise").font(.maco(.footnote)).padding(10).glass(Capsule())
                 }.padding(.bottom, 78) }
             }
         }
         .overlay(alignment: .topTrailing) {
             Menu {
                 Section(store.workspaceName) {
-                    Button { sheet = .account } label: { Label("账号与空间", systemImage: "person.crop.circle") }
+                    Button {
+                        if store.account == nil { store.showLogin() } else { sheet = .account }
+                    } label: { Label("账号与空间", systemImage: "person.crop.circle") }
                     if !sidebar {
                         Picker("显示方式", selection: $list) {
                             Label("网格", systemImage: "square.grid.2x2").tag(false)
@@ -250,9 +252,6 @@ struct LibraryView: View {
             }.padding(.horizontal, 20).padding(.bottom, 6).buttonStyle(.plain)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: store.needsSignIn, initial: true) { _, needed in
-            if needed { sheet = .account; store.needsSignIn = false }
-        }
         .task(id: QueryKey(scope: store.scope, query: store.query, filter: store.filter, revision: store.revision)) {
             if !store.query.isEmpty { do { try await Task.sleep(for: .milliseconds(220)) } catch { return } }
             await store.reload()

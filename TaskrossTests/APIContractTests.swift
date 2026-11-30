@@ -57,6 +57,26 @@ final class APIContractTests: XCTestCase {
         return TaskrossAPI(session: URLSession(configuration: config), defaults: defaults, wait: { _ in })
     }
 
+    func testGoogleCredentialCreatesTaskrossSessionAndLoadsWorkspaces() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = URL.temporaryDirectory.appending(path: suite)
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: directory) }
+        Stub.script.reset([
+            .init(status: 200, body: #"{"user":{"id":"u","name":"Studio","email":"studio@example.com"}}"#),
+            .init(status: 200, body: #"{"items":[{"id":"w","name":"Studio","role":"owner"}],"next_cursor":null}"#)
+        ])
+        let store = LibraryStore(api: client(defaults), directory: directory, defaults: defaults)
+        try await store.signIn(googleIDToken: "test-id-token", nonce: "test-nonce")
+        XCTAssertEqual(store.account?.id, "u")
+        XCTAssertEqual(store.workspace?.id, "w")
+        let calls = Stub.script.calls
+        XCTAssertEqual(calls.map(\.request.url?.path), ["/api/auth/sign-in/social", "/v1/workspaces"])
+        XCTAssertEqual(try JSONDecoder().decode(Fields.self, from: calls[0].body),
+                       ["provider": "google", "idToken": .object(["token": "test-id-token", "nonce": "test-nonce"])])
+        XCTAssertEqual(calls[0].request.value(forHTTPHeaderField: "Origin"), TaskrossAPI.origin.absoluteString)
+    }
+
     func testExhaustedRetryAndRelaunchReuseOperationAndWireBody() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

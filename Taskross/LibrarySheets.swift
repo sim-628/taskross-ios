@@ -13,9 +13,9 @@ struct NewTopicView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("新主题").font(.system(.largeTitle, design: .serif).weight(.medium))
+                    Text("新主题").font(.maco(.largeTitle).weight(.medium))
                     if !matches.isEmpty {
-                        Text("已有主题").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text("已有主题").font(.maco(.subheadline).weight(.medium)).foregroundStyle(.secondary)
                         ForEach(matches) { topic in
                             Button { open(topic.id) } label: {
                                 HStack { Text(topic.title); Spacer(); Image(systemName: "arrow.up.left").foregroundStyle(.secondary) }
@@ -26,7 +26,7 @@ struct NewTopicView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack {
-                    if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                    if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
                     ComposerBar(placeholder: "主题名称", text: $title, busy: busy, autofocus: true, submit: create) { EmptyView() }
                 }
             }
@@ -97,12 +97,12 @@ struct TopicEditor: View {
                 TextField("简介", text: $summary, axis: .vertical).lineLimit(3...8)
                 if let conflict {
                     Section("当前版本") {
-                        Text(conflict.title).font(.headline)
+                        Text(conflict.title).font(.maco(.headline))
                         if let summary = conflict.summary { Text(summary) }
                         Button("基于此版本继续编辑") { base = conflict; self.conflict = nil; note = nil }
                     }
                 }
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
             }
             .navigationTitle("编辑主题").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -150,7 +150,7 @@ struct GroupsView: View {
                             if store.writable { Button("重命名") { editing = group; name = group.name; showingName = true } }
                         }
                 }
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
             }
             .navigationTitle("分组").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -209,7 +209,7 @@ struct AccountView: View {
             Form {
                 if let account = store.account {
                     Section {
-                        Text(account.name).font(.headline)
+                        Text(account.name).font(.maco(.headline))
                         Text(account.email).foregroundStyle(.secondary)
                     }
                     Section("空间") {
@@ -237,7 +237,7 @@ struct AccountView: View {
                             .disabled(email.trimmed.isEmpty)
                     }
                 }
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
             }
             .disabled(busy)
             .alert("新建空间", isPresented: $newSpace) {
@@ -300,18 +300,18 @@ private struct ConnectionsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(connection.displayName)
                         if let date = connection.lastUsedAt {
-                            Text(date, format: .dateTime.year().month().day()).font(.caption).foregroundStyle(.secondary)
+                            Text(date, format: .dateTime.year().month().day()).font(.maco(.caption)).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
                     if connection.status == "revoked" {
-                        Text("已撤销").font(.caption).foregroundStyle(.secondary)
+                        Text("已撤销").font(.maco(.caption)).foregroundStyle(.secondary)
                     } else if connection.userId == store.account?.id || ["owner", "admin"].contains(workspace.role) {
                         Button("撤销", role: .destructive) { revoke = connection }.buttonStyle(.borderless)
                     }
                 }
             }
-            if let note { Button(note) { Task { await refresh() } }.font(.footnote) }
+            if let note { Button(note) { Task { await refresh() } }.font(.maco(.footnote)) }
         }
         .overlay {
             if connections.isEmpty && note == nil {

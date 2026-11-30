@@ -155,6 +155,14 @@ final class TaskrossAPI {
         return response.user
     }
 
+    func signIn(googleIDToken: String, nonce: String) async throws -> Account {
+        let response: UserResponse = try await json("/api/auth/sign-in/social", method: "POST", body: [
+            "provider": "google", "idToken": .object(["token": .string(googleIDToken), "nonce": .string(nonce)])
+        ], retry: false)
+        sessionEpoch = UUID()
+        return response.user
+    }
+
     func signUp(name: String, email: String, password: String) async throws {
         let _: Accepted = try await json("/api/auth/sign-up/email", method: "POST",
             body: ["name": .string(name), "email": .string(email), "password": .string(password)], retry: false)

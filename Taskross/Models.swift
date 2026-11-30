@@ -165,6 +165,13 @@ struct Entry: Identifiable, Codable, Equatable {
         let system: String
         let externalId: String
         let url: String?
+
+        var webURL: URL? {
+            guard let url, let link = URL(string: url),
+                  ["http", "https"].contains(link.scheme?.lowercased() ?? ""),
+                  link.host?.isEmpty == false, link.user == nil, link.password == nil else { return nil }
+            return link
+        }
     }
     var id = UUID().uuidString
     var version = 1
