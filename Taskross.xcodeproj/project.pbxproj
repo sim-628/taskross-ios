@@ -1,0 +1,458 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		3ACA9536543E040F7B9BB598 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 985959785319747668373CC6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 806010600B6961EE217DF041;
+			remoteInfo = Taskross;
+		};
+		C714E4E375533D306E01BFBE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 985959785319747668373CC6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 806010600B6961EE217DF041;
+			remoteInfo = Taskross;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		03A444134C9439C7684CCED8 /* Taskross.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Taskross.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B673704A4F7160285B1941FC /* TaskrossTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TaskrossTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E45060AEC51A77F0E6C30034 /* TaskrossUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TaskrossUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		3F763449B2249C3220DBE6A5 /* TaskrossTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TaskrossTests;
+			sourceTree = "<group>";
+		};
+		6052EA99AA62195A92531AEB /* TaskrossUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TaskrossUITests;
+			sourceTree = "<group>";
+		};
+		76855E9C1F9B7BDBD35BF470 /* Taskross */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Taskross;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		72EFCA987D2998A10C3BEFB1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B97064A947708CE061F3F2AE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E2948A7BD33805BC2F76358B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		40330AC15B9B4360CF36A5DF = {
+			isa = PBXGroup;
+			children = (
+				76855E9C1F9B7BDBD35BF470 /* Taskross */,
+				3F763449B2249C3220DBE6A5 /* TaskrossTests */,
+				6052EA99AA62195A92531AEB /* TaskrossUITests */,
+				4EDC8BFAFC6BD936B849F38C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4EDC8BFAFC6BD936B849F38C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				03A444134C9439C7684CCED8 /* Taskross.app */,
+				B673704A4F7160285B1941FC /* TaskrossTests.xctest */,
+				E45060AEC51A77F0E6C30034 /* TaskrossUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		388FEBEDD10C114A323064A8 /* TaskrossUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 07E62694048FBD3B1652B69F /* Build configuration list for PBXNativeTarget "TaskrossUITests" */;
+			buildPhases = (
+				9487048BD9CB012DE5B34456 /* Sources */,
+				B97064A947708CE061F3F2AE /* Frameworks */,
+				E2EF1B5A881849CA9E51E30A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				06C962FF05295BDF0282E144 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6052EA99AA62195A92531AEB /* TaskrossUITests */,
+			);
+			name = TaskrossUITests;
+			productName = TaskrossUITests;
+			productReference = E45060AEC51A77F0E6C30034 /* TaskrossUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		66DEA098862174FA4A1D7EDC /* TaskrossTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 76643955F75814CD5E8D3063 /* Build configuration list for PBXNativeTarget "TaskrossTests" */;
+			buildPhases = (
+				6250514C9A7D9C36C4B4E27E /* Sources */,
+				E2948A7BD33805BC2F76358B /* Frameworks */,
+				64AC5D96B7F316A27A00E47B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CC56F716178D51B2A0A9F2D3 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				3F763449B2249C3220DBE6A5 /* TaskrossTests */,
+			);
+			name = TaskrossTests;
+			productName = TaskrossTests;
+			productReference = B673704A4F7160285B1941FC /* TaskrossTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		806010600B6961EE217DF041 /* Taskross */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DDC640B7D29F7ADBA38CCC3B /* Build configuration list for PBXNativeTarget "Taskross" */;
+			buildPhases = (
+				E6D7D153D148B372850A3E3A /* Sources */,
+				72EFCA987D2998A10C3BEFB1 /* Frameworks */,
+				E70E5F1B00B13C68134848D9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				76855E9C1F9B7BDBD35BF470 /* Taskross */,
+			);
+			name = Taskross;
+			productName = Taskross;
+			productReference = 03A444134C9439C7684CCED8 /* Taskross.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		985959785319747668373CC6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = E7D1FE59799B28DD1744118E /* Build configuration list for PBXProject "Taskross" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = 40330AC15B9B4360CF36A5DF;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4EDC8BFAFC6BD936B849F38C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				806010600B6961EE217DF041 /* Taskross */,
+				66DEA098862174FA4A1D7EDC /* TaskrossTests */,
+				388FEBEDD10C114A323064A8 /* TaskrossUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		64AC5D96B7F316A27A00E47B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E2EF1B5A881849CA9E51E30A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E70E5F1B00B13C68134848D9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6250514C9A7D9C36C4B4E27E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9487048BD9CB012DE5B34456 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E6D7D153D148B372850A3E3A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		06C962FF05295BDF0282E144 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 806010600B6961EE217DF041 /* Taskross */;
+			targetProxy = 3ACA9536543E040F7B9BB598 /* PBXContainerItemProxy */;
+		};
+		CC56F716178D51B2A0A9F2D3 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 806010600B6961EE217DF041 /* Taskross */;
+			targetProxy = C714E4E375533D306E01BFBE /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		06D9FAC4492C016BD6137653 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		2C36DCF0F0EBFAF4BD4E4420 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Taskross.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Taskross";
+			};
+			name = Release;
+		};
+		8C1746D44840E519B07A87E1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Taskross.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Taskross";
+			};
+			name = Debug;
+		};
+		9670A787A7D1EEE573BF4FD2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CNK97MBD4A;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Taskross;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "使用麦克风听写你的主题和记录。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "将你说的话转换为可编辑的文字。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		AAB955BCFF569ED370927E36 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Taskross;
+			};
+			name = Debug;
+		};
+		B2161C2F6F4BAA7D34B0B7D4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CNK97MBD4A;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Taskross;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "使用麦克风听写你的主题和记录。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "将你说的话转换为可编辑的文字。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D31E14560C1A70CD6EAFC4DF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.taskross.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Taskross;
+			};
+			name = Release;
+		};
+		E20609128BE34B268B1C1700 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		07E62694048FBD3B1652B69F /* Build configuration list for PBXNativeTarget "TaskrossUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AAB955BCFF569ED370927E36 /* Debug */,
+				D31E14560C1A70CD6EAFC4DF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		76643955F75814CD5E8D3063 /* Build configuration list for PBXNativeTarget "TaskrossTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8C1746D44840E519B07A87E1 /* Debug */,
+				2C36DCF0F0EBFAF4BD4E4420 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DDC640B7D29F7ADBA38CCC3B /* Build configuration list for PBXNativeTarget "Taskross" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B2161C2F6F4BAA7D34B0B7D4 /* Debug */,
+				9670A787A7D1EEE573BF4FD2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E7D1FE59799B28DD1744118E /* Build configuration list for PBXProject "Taskross" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E20609128BE34B268B1C1700 /* Debug */,
+				06D9FAC4492C016BD6137653 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 985959785319747668373CC6 /* Project object */;
+}
