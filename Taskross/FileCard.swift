@@ -4,17 +4,16 @@ import UniformTypeIdentifiers
 enum FileCardKind: CaseIterable {
     case document, spreadsheet, presentation, text, audio, archive, code, pdf, calendar, contacts, other
 
-    init(entry: Entry) {
-        let type = entry.mimeType.flatMap { UTType(mimeType: $0) }
-        let fileName = (entry.name ?? entry.title ?? "") as NSString
-        let extensions = [fileName.pathExtension, entry.url.flatMap(URL.init(string:))?.pathExtension,
+    init(file: FileRecord) {
+        let type = file.mimeType.flatMap { UTType(mimeType: $0) }
+        let extensions = [file.fileFormat, (file.fileName as NSString).pathExtension, file.fileUrl?.webURL?.pathExtension,
                           type?.preferredFilenameExtension].compactMap { $0 }.filter { !$0.isEmpty }
         if let known = extensions.lazy.compactMap(Self.kind(forExtension:)).first { self = known }
         else if type?.conforms(to: .audio) == true { self = .audio }
         else if type?.conforms(to: .sourceCode) == true { self = .code }
         else if type?.conforms(to: .archive) == true { self = .archive }
         else if type?.conforms(to: .plainText) == true { self = .text }
-        else { self = entry.kind == "link" && extensions.isEmpty ? .document : .other }
+        else { self = file.fileUrl?.webURL != nil && file.uploadId == nil && extensions.isEmpty ? .document : .other }
     }
 
     private static func kind(forExtension value: String) -> Self? {
@@ -35,32 +34,34 @@ enum FileCardKind: CaseIterable {
 }
 
 struct FileCard: View {
-    let entry: Entry
+    static var titleFont: Font { .maco(.subheadline, size: 14) }
+
+    let file: FileRecord
+    let title: String
     @ScaledMetric(relativeTo: .subheadline) private var titleHeight: CGFloat = 21
     @ScaledMetric(relativeTo: .footnote) private var captionHeight: CGFloat = 18
 
     private var caption: String {
-        let url = entry.url.flatMap(URL.init(string:)) ?? entry.source?.webURL
-        let host = url?.host()?.replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression)
+        let host = file.uploadId == nil ? file.fileUrl?.webURL?.host()?.replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression) : nil
         let provider: String?
         switch host?.lowercased() {
         case "drive.google.com", "docs.google.com": provider = "Google Drive"
         case "onedrive.live.com", "1drv.ms": provider = "OneDrive"
         default: provider = host
         }
-        let size = entry.sizeBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+        let size = file.sizeBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         let metadata = [provider, size].compactMap { $0 }.joined(separator: " · ")
         if !metadata.isEmpty { return metadata }
-        if let description = entry.description, !description.isEmpty { return description }
-        return entry.mimeType.flatMap { UTType(mimeType: $0)?.localizedDescription } ?? "文件"
+        let type = file.mimeType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: file.fileFormat)
+        return type?.localizedDescription ?? "文件"
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            FilePaperIcon(kind: FileCardKind(entry: entry)).accessibilityHidden(true)
+            FilePaperIcon(kind: FileCardKind(file: file)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.headline)
-                    .font(.maco(.subheadline, size: 14)).foregroundStyle(Color("FileCardTitle"))
+                Text(title)
+                    .font(Self.titleFont).foregroundStyle(Color("FileCardTitle"))
                     .frame(minHeight: titleHeight, alignment: .leading)
                 Text(caption)
                     .font(.maco(.footnote)).foregroundStyle(Color("FileCardSecondary"))
@@ -73,7 +74,7 @@ struct FileCard: View {
         .background(Color("FileCardSurface"), in: .rect(cornerRadius: 24))
         .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Color("FileCardBorder"), lineWidth: 0.5) }
         .contentShape(.rect(cornerRadius: 24))
-        .accessibilityElement(children: .ignore).accessibilityLabel(entry.headline).accessibilityValue(caption)
+        .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(caption)
     }
 }
 

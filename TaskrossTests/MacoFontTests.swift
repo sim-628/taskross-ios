@@ -39,7 +39,7 @@ final class MacoFontTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView:
-            TopicTabs(selection: .constant(.task), query: .constant("")) { _ in
+            TopicTabs(selection: .constant(.task)) { _ in
                 Form { TextField("Title", text: .constant("Studio")) }
             }
             .environment(\.horizontalSizeClass, .compact)

@@ -1,73 +1,89 @@
 import SwiftUI
 
-private enum TimeChoice: String, CaseIterable {
-    case none = "无", day = "日期", instant = "时间"
-}
-
 private struct EntryForm {
-    var title: String
-    var body: String
-    var description: String
-    var status: String
-    var link: String
-    var place: String
-    var choice: TimeChoice
-    var date: Date
-    var end: Date
-    var hasEnd: Bool
-    var zone: TimeZone
+    var title = ""
+    var description = ""
+    var link = ""
+    var format = ""
+    var appName = ""
+    var tags = ""
+    var checklist = ""
+    var timeType = EventRecord.TimeType.no
+    var priority = EventRecord.Priority.no
+    var completed = false
+    var start = Date.now
+    var end = Date.now.addingTimeInterval(3600)
+    var zone = TimeZone.current
+    let createdAt = Date.now
 
-    init(type: EntryType, entry: Entry?) {
-        title = entry?.title ?? entry?.name ?? ""
-        body = entry?.body ?? ""
-        description = entry?.description ?? ""
-        status = entry?.status ?? (type == .events ? "planned" : "open")
-        link = entry?.url ?? ""
-        place = entry?.location ?? ""
-        zone = (entry?.time?.timeZone ?? entry?.due?.timeZone).flatMap(TimeZone.init(identifier:)) ?? .current
-        let startDay = Wire.day(entry?.due?.date ?? entry?.time?.startDate)
-        let startTime = (entry?.due?.at ?? entry?.time?.startsAt).flatMap(Wire.parseInstant)
-        choice = startDay != nil ? .day : (startTime == nil ? .none : .instant)
-        date = startTime ?? startDay ?? .now
-        let finalDay = Wire.day(entry?.time?.endDate).flatMap { Calendar.current.date(byAdding: .day, value: -1, to: $0) }
-        let finalTime = entry?.time?.endsAt.flatMap(Wire.parseInstant)
-        hasEnd = finalTime != nil
-        end = finalDay ?? finalTime ?? date.addingTimeInterval(3600)
+    init(entry: Entry?) {
+        switch entry?.content {
+        case .thread(let thread):
+            title = thread.threadTitle
+            description = thread.threadDescription
+            link = thread.threadLink
+            appName = thread.appName
+            tags = thread.threadTags.joined(separator: "\n")
+        case .file(let file):
+            title = file.fileName
+            format = file.fileFormat
+            link = file.fileUrl ?? ""
+        case .event(let event):
+            title = event.eventTitle
+            description = event.eventDescription ?? ""
+            tags = event.eventTags.joined(separator: "\n")
+            checklist = event.eventChecklists.joined(separator: "\n")
+            timeType = event.eventTimeType
+            priority = event.eventPriority
+            completed = event.eventCompleted
+            zone = event.eventTimeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+            start = event.eventStartTime.flatMap(Wire.parseInstant) ?? .now
+            end = event.eventEndTime.flatMap(Wire.parseInstant) ?? start.addingTimeInterval(3600)
+        case .reference(let reference):
+            link = reference.referenceSource
+        case nil: break
+        }
     }
 
-    func fields(for type: EntryType, fileKind: String?) throws -> Fields {
-        func optional(_ value: String) -> JSONValue { value.optionalText.map(JSONValue.string) ?? .null }
-        var fields: Fields = [:]
-        switch type {
-        case .context:
-            fields = ["title": optional(title), "body": .string(body.trimmed)]
-        case .todos:
-            fields = ["title": .string(title.trimmed), "description": optional(description), "status": .string(status)]
-            switch choice {
-            case .none: fields["due"] = .null
-            case .day: fields["due"] = .object(["kind": "date", "date": .string(Wire.dateString(date))])
-            case .instant:
-                fields["due"] = .object(["kind": "datetime", "at": .string(Wire.dateString(date, zone: zone, timed: true)),
-                                         "time_zone": .string(zone.identifier)])
-            }
-        case .files:
-            fields = ["name": .string(title.trimmed), "description": optional(description)]
-            if fileKind != "upload" { fields["url"] = .string(link.trimmed) }
-        case .events:
-            fields = ["title": .string(title.trimmed), "description": optional(description), "status": .string(status), "location": optional(place)]
-            switch choice {
-            case .none: fields["time"] = .null
-            case .day:
-                let lastDay = max(Calendar.current.startOfDay(for: date), Calendar.current.startOfDay(for: end))
-                guard let exclusiveEnd = Calendar.current.date(byAdding: .day, value: 1, to: lastDay) else { throw ClientError.invalidResponse }
-                fields["time"] = .object(["kind": "all_day", "start_date": .string(Wire.dateString(date)),
-                    "end_date": .string(Wire.dateString(exclusiveEnd)), "time_zone": .string(zone.identifier)])
-            case .instant:
-                fields["time"] = .object(["kind": "timed", "starts_at": .string(Wire.dateString(date, zone: zone, timed: true)),
-                    "ends_at": hasEnd ? .string(Wire.dateString(end, zone: zone, timed: true)) : .null, "time_zone": .string(zone.identifier)])
-            }
+    func fields(for type: EntryType, existing: Entry?) -> Fields {
+        let values = values(for: type, privateFile: existing?.file?.uploadId != nil)
+        if let existing {
+            let original = Self(entry: existing).values(for: type, privateFile: existing.file?.uploadId != nil)
+            return values.filter { original[$0.key] != $0.value }
         }
-        return fields
+        if type == .threads {
+            return values.merging(["thread_update_time": .string(Wire.timestamp(createdAt))]) { value, _ in value }
+        }
+        return values
+    }
+
+    private func values(for type: EntryType, privateFile: Bool) -> Fields {
+        let title = JSONValue.string(title.trimmed)
+        let link = JSONValue.string(link.trimmed)
+        let description = description.optionalText.map(JSONValue.string) ?? .null
+        let tags = Self.lines(tags)
+        switch type {
+        case .threads:
+            return ["thread_title": title, "thread_description": .string(self.description.trimmed), "thread_link": link,
+                    "app_name": .string(appName.trimmed), "thread_tags": tags]
+        case .files:
+            var fields: Fields = ["file_name": title, "file_format": .string(format.trimmed.lowercased())]
+            if !privateFile { fields["file_url"] = self.link.optionalText.map(JSONValue.string) ?? .null }
+            return fields
+        case .events:
+            return ["event_title": title, "event_description": description, "event_time_type": .string(timeType.rawValue),
+                    "event_start_time": timeType == .no ? .null : .string(Wire.timestamp(start, zone: zone)),
+                    "event_end_time": timeType == .range ? .string(Wire.timestamp(end, zone: zone)) : .null,
+                    "event_time_zone": timeType == .no ? .null : .string(zone.identifier),
+                    "event_completed": .bool(completed), "event_priority": .string(priority.rawValue),
+                    "event_tags": tags, "event_checklists": Self.lines(checklist)]
+        case .references:
+            return ["reference_source": link]
+        }
+    }
+
+    private static func lines(_ text: String) -> JSONValue {
+        .array(text.components(separatedBy: .newlines).compactMap { $0.optionalText.map(JSONValue.string) })
     }
 }
 
@@ -88,128 +104,199 @@ struct EntryEditor: View {
         self.type = type
         self.topic = topic
         _base = State(initialValue: existing)
-        _form = State(initialValue: EntryForm(type: type, entry: existing))
+        _form = State(initialValue: EntryForm(entry: existing))
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(type == .files ? "名称" : (type == .context ? "标题（可选）" : "标题"), text: $form.title)
-                        .accessibilityIdentifier("record.title")
-                    if type == .context {
-                        HStack(alignment: .firstTextBaseline) {
-                            TextField("背景", text: $form.body, axis: .vertical).lineLimit(4...10)
-                                .accessibilityIdentifier("record.body")
-                            Button {
-                                if voice.active { voice.stop() }
-                                else {
-                                    let prefix = form.body
-                                    Task { await voice.start { form.body = prefix + $0 } }
-                                }
-                            } label: { Image(systemName: voice.active ? "stop.fill" : "mic.fill") }
-                            .buttonStyle(.borderless).disabled(busy || voice.starting)
-                            .accessibilityLabel(voice.active ? "结束听写" : "听写")
-                        }
-                        if let note = voice.note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
-                    } else {
-                        if type == .files && base?.kind != "upload" {
-                            TextField("https://", text: $form.link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        }
+                    if type != .references {
+                        TextField(type == .files ? "名称（可选）" : "标题", text: $form.title)
+                            .accessibilityIdentifier("record.title")
+                    }
+                    switch type {
+                    case .threads:
+                        threadDescription
+                        TextField("App 名称（可选）", text: $form.appName)
+                        linkField("会话链接（可选）")
+                        tagsField
+                    case .files:
+                        if base?.file?.uploadId == nil { linkField("文件链接（可选）") }
+                        TextField("文件扩展名（可选）", text: $form.format)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    case .events:
                         TextField("描述（可选）", text: $form.description, axis: .vertical).lineLimit(2...6)
+                        Toggle("已完成", isOn: $form.completed)
+                        Picker("优先级", selection: $form.priority) {
+                            ForEach(EventRecord.Priority.allCases) { Text($0 == .no ? "无" : $0.rawValue.uppercased()).tag($0) }
+                        }
+                        tagsField
+                        TextField("清单（每行一项）", text: $form.checklist, axis: .vertical).lineLimit(2...6)
+                    case .references:
+                        linkField("来源链接或字段名")
                     }
                 }
-                if type == .todos || type == .events {
-                    Section {
-                        Picker("状态", selection: $form.status) {
-                            if type == .todos { Text("待完成").tag("open"); Text("已完成").tag("done") }
-                            else { Text("计划中").tag("planned"); Text("已发生").tag("occurred") }
-                            Text("已取消").tag("cancelled")
-                        }
-                        if type == .events { TextField("地点（可选）", text: $form.place) }
-                    }
-                    Section(type == .todos ? "截止日期" : "事件时间") {
-                        Picker("时间类型", selection: $form.choice) {
-                            ForEach(TimeChoice.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                        if form.choice != .none {
-                            let components: DatePickerComponents = form.choice == .day ? [.date] : [.date, .hourAndMinute]
-                            DatePicker(type == .todos ? "截止" : "开始", selection: $form.date, displayedComponents: components)
-                                .onChange(of: form.date) { _, start in if form.end < start { form.end = start.addingTimeInterval(3600) } }
-                            if type == .events {
-                                if form.choice == .instant { Toggle("设置结束时间", isOn: $form.hasEnd) }
-                                if form.choice == .day || form.hasEnd {
-                                    DatePicker("结束", selection: $form.end, in: Calendar.current.startOfDay(for: form.date)..., displayedComponents: components)
-                                }
-                            }
-                        }
-                    }.environment(\.timeZone, form.choice == .instant ? form.zone : .current)
-                }
+                if type == .events { eventTime }
                 if let conflict {
                     Section("当前版本") {
                         Text(conflict.headline)
-                        if let description = conflict.description { Text(description) }
-                        if let body = conflict.body, conflict.title != nil { Text(body) }
                         Button("载入最新记录") {
-                            base = conflict; form = EntryForm(type: type, entry: conflict); self.conflict = nil; note = nil
+                            base = conflict
+                            form = EntryForm(entry: conflict)
+                            self.conflict = nil
+                            note = nil
                         }
                     }
                 }
                 if let note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
             }
-            .navigationTitle((base == nil ? "添加" : "编辑") + (type == .files && base == nil ? "链接" : type.label))
+            .navigationTitle((base == nil ? "添加" : "编辑") + type.editorName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }.disabled(busy || conflict != nil || !valid).accessibilityIdentifier("record.save")
+                    Button("保存", action: save).disabled(busy || conflict != nil || !valid).accessibilityIdentifier("record.save")
                 }
             }
-        }.interactiveDismissDisabled(busy)
-            .onDisappear { voice.stop() }
-            .onChange(of: phase) { _, phase in if phase == .background { voice.stop() } }
+        }
+        .interactiveDismissDisabled(busy)
+        .onDisappear { voice.stop() }
+        .onChange(of: phase) { _, phase in if phase == .background { voice.stop() } }
+    }
+
+    private func linkField(_ label: String) -> some View {
+        TextField(label, text: $form.link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            .accessibilityIdentifier("record.link")
+    }
+
+    private var tagsField: some View {
+        TextField("标签（每行一项）", text: $form.tags, axis: .vertical).lineLimit(1...5)
+    }
+
+    @ViewBuilder private var threadDescription: some View {
+        HStack(alignment: .firstTextBaseline) {
+            TextField("会话摘要", text: $form.description, axis: .vertical).lineLimit(4...10)
+                .accessibilityIdentifier("record.body")
+            Button {
+                if voice.active { voice.stop() }
+                else {
+                    let prefix = form.description
+                    Task { await voice.start { form.description = prefix + $0 } }
+                }
+            } label: { Image(systemName: voice.active ? "stop.fill" : "mic.fill") }
+            .buttonStyle(.borderless).disabled(busy || voice.starting)
+            .accessibilityLabel(voice.active ? "结束听写" : "听写")
+        }
+        if let note = voice.note { Text(note).font(.maco(.footnote)).foregroundStyle(.secondary) }
+    }
+
+    private var eventTime: some View {
+        Section("事件时间") {
+            Picker("时间类型", selection: $form.timeType) {
+                ForEach(EventRecord.TimeType.allCases) { Text($0.label).tag($0) }
+            }.pickerStyle(.segmented)
+            if form.timeType != .no {
+                DatePicker("开始", selection: $form.start)
+                    .onChange(of: form.start) { _, start in
+                        if form.end <= start { form.end = start.addingTimeInterval(3600) }
+                    }
+                if form.timeType == .range { DatePicker("结束", selection: $form.end, in: form.start...) }
+                Text(form.zone.identifier).font(.maco(.footnote)).foregroundStyle(.secondary)
+            }
+        }.environment(\.timeZone, form.zone)
     }
 
     private var valid: Bool {
-        guard form.title.count <= 200, type == .context || !form.title.trimmed.isEmpty else { return false }
+        let patch = form.fields(for: type, existing: base)
+        func text(_ key: String, max: Int, allowsEmpty: Bool = true) -> Bool {
+            guard case .string(let value) = patch[key] else { return true }
+            return value.utf16.count <= max && (allowsEmpty || !value.isEmpty)
+        }
+        func lines(_ key: String, limit: Int, max: Int) -> Bool {
+            guard case .array(let values) = patch[key] else { return true }
+            return values.count <= limit && values.allSatisfy {
+                if case .string(let value) = $0 { return value.utf16.count <= max }
+                return false
+            }
+        }
+        func https(_ key: String) -> Bool {
+            guard case .string(let value) = patch[key], !value.isEmpty else { return true }
+            return value.utf16.count <= 4096 && (try? TaskrossAPI.fileLink(value)) != nil
+        }
         switch type {
-        case .context: return !form.body.trimmed.isEmpty && form.body.count <= 8000
-        case .todos: return form.description.count <= 2000
-        case .files: return form.description.count <= 1000 && (base?.kind == "upload" || ((try? TaskrossAPI.fileLink(form.link)) != nil && form.link.count <= 4096))
+        case .threads:
+            return text("thread_title", max: 200, allowsEmpty: false) && text("thread_description", max: 8000)
+                && text("app_name", max: 120) && https("thread_link") && lines("thread_tags", limit: 30, max: 64)
+        case .files:
+            let format = form.format.trimmed.lowercased()
+            let formatValid = patch["file_format"] == nil || format.isEmpty
+                || format.range(of: "^[a-z0-9][a-z0-9_-]{0,31}$", options: .regularExpression) != nil
+            return text("file_name", max: 200) && https("file_url") && formatValid
+                && (base?.file?.uploadId != nil || !form.title.trimmed.isEmpty || !form.link.trimmed.isEmpty)
         case .events:
-            return form.description.count <= 4000 && form.place.count <= 1000
-                && (form.choice != .instant || !form.hasEnd || form.end > form.date)
+            return text("event_title", max: 200, allowsEmpty: false) && text("event_description", max: 4000)
+                && (form.timeType != .range || form.end > form.start)
+                && lines("event_tags", limit: 30, max: 64) && lines("event_checklists", limit: 100, max: 500)
+        case .references:
+            return text("reference_source", max: 4096, allowsEmpty: false)
         }
     }
 
     private func save() {
         guard !busy, valid else { return }
+        let fields = form.fields(for: type, existing: base)
+        if fields.isEmpty { dismiss(); return }
         busy = true
         Task {
             defer { busy = false }
             do {
-                var fields = try form.fields(for: type, fileKind: base?.kind)
-                if let base {
-                    let before = try EntryForm(type: type, entry: base).fields(for: type, fileKind: base.kind)
-                    fields = fields.filter { before[$0.key] != $0.value }
-                    if fields.isEmpty { dismiss(); return }
-                } else if type == .files { fields["kind"] = "link" }
-                try await store.saveEntry(type: type, parent: topic, existing: base, action: base == nil ? "create" : "update", fields: fields)
+                try await store.saveEntry(type: type, parent: topic, existing: base,
+                                          action: base == nil ? "create" : "update", fields: fields)
                 dismiss()
             } catch {
                 note = store.message(error)
-                if let base {
-                    var cursor: String?
-                    repeat {
-                        guard let refreshed = try? await store.detail(topic, category: type, after: cursor), let page = refreshed[type] else { break }
-                        if let latest = page.items.first(where: { $0.id == base.id }) {
-                            if latest.version != base.version { conflict = latest }
-                            break
-                        }
-                        cursor = page.nextCursor
-                    } while cursor != nil
+                switch error {
+                case ClientError.changed, ClientError.server(409, "version_conflict", _):
+                    if let base { await readConflict(base) }
+                default: break
                 }
             }
+        }
+    }
+
+    private func readConflict(_ base: Entry) async {
+        var cursors: [EntryType: String] = [:]
+        var seen: Set<String> = []
+        repeat {
+            guard let detail = try? await store.detail(topic, deleted: true, categories: [type], after: cursors),
+                  let page = detail[type] else { return }
+            if let latest = page.items.first(where: { $0.id == base.id }) {
+                if latest.version != base.version { conflict = latest }
+                return
+            }
+            guard let next = page.nextCursor, seen.insert(next).inserted else { return }
+            cursors[type] = next
+        } while !Task.isCancelled
+    }
+}
+
+extension EntryType {
+    var editorName: String {
+        switch self {
+        case .threads: "会话"
+        case .files: "文件"
+        case .events: "事项"
+        case .references: "参考来源"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .threads: "person"
+        case .files: "doc"
+        case .events: "circle"
+        case .references: "globe"
         }
     }
 }

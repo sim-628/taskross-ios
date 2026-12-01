@@ -14,23 +14,22 @@ final class FileCardTests: XCTestCase {
             ("Attachment.bin", 24_000, .other)
         ]
         let files = examples.map { name, bytes, kind in
-            var entry = Entry(taskId: "files", name: name, kind: "upload", sizeBytes: bytes)
-            if kind == .document { entry.source = .init(system: "drive", externalId: "1", url: "https://drive.google.com") }
-            if kind == .presentation { entry.source = .init(system: "drive", externalId: "2", url: "https://onedrive.live.com") }
-            if kind == .pdf { entry.description = "PDF document" }
-            XCTAssertEqual(FileCardKind(entry: entry), kind)
-            return entry
+            let file = FileRecord(fileName: name, uploadId: "upload", sizeBytes: bytes)
+            XCTAssertEqual(FileCardKind(file: file), kind)
+            return file
         }
-        let unknownName = Entry(taskId: "files", name: "Agenda", kind: "upload", mimeType: "application/pdf")
-        XCTAssertEqual(FileCardKind(entry: unknownName), .pdf)
-        let link = Entry(taskId: "files", name: "Museum", kind: "link", url: "https://example.org/collection")
-        XCTAssertEqual(FileCardKind(entry: link), .document)
+        let unknownName = FileRecord(fileName: "Agenda", uploadId: "up", mimeType: "application/pdf")
+        XCTAssertEqual(FileCardKind(file: unknownName), .pdf)
+        let explicitFormat = FileRecord(fileName: "Spreadsheet", fileFormat: "xlsx")
+        XCTAssertEqual(FileCardKind(file: explicitFormat), .spreadsheet)
+        let link = FileRecord(fileName: "Museum", fileUrl: "https://example.org/collection")
+        XCTAssertNotNil(link.webpage)
 
         let grid = Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 16) {
             ForEach(0..<6) { row in
                 GridRow {
-                    ForEach(files.dropFirst(row * 2).prefix(2)) { file in
-                        FileCard(entry: file).frame(width: 354)
+                    ForEach(Array(files.dropFirst(row * 2).prefix(2)), id: \.fileName) { file in
+                        FileCard(file: file, title: file.fileName).frame(width: 354)
                     }
                 }
             }
@@ -45,5 +44,20 @@ final class FileCardTests: XCTestCase {
         attachment.name = "Taskross-FileCards"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testWebsitePaletteAndFaviconUsePageMetadata() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/articles/1"))
+        let style = LinkPageStyle(html: """
+        <meta content="#abc" name="theme-color">
+        <meta media="(prefers-color-scheme: dark)" name="theme-color" content="#18212d">
+        <link href="../icon.png" rel="icon">
+        <body style="background-color: rgb(28 110 210)">
+        """, base: url)
+        XCTAssertEqual(style.icon?.absoluteString, "https://example.org/icon.png")
+        XCTAssertEqual(style.color(for: .light), LinkPalette(css: "#1c6ed2"))
+        XCTAssertEqual(style.color(for: .dark), LinkPalette(css: "#18212d"))
+        XCTAssertEqual(style.color(for: .dark)?.usesDarkText, false)
+        XCTAssertEqual(LinkPalette(css: "#fff")?.usesDarkText, true)
     }
 }

@@ -1,7 +1,6 @@
 import AVFoundation
 import Observation
 @preconcurrency import Speech
-import SwiftUI
 
 @MainActor @Observable
 final class VoiceInput {
@@ -92,55 +91,5 @@ final class VoiceInput {
         request = nil
         recognition = nil
         active = false
-    }
-}
-
-struct ComposerBar<Leading: View>: View {
-    let placeholder: String
-    @Binding var text: String
-    let busy: Bool
-    var autofocus = false
-    let submit: () -> Void
-    @ViewBuilder let leading: () -> Leading
-    @State private var voice = VoiceInput()
-    @FocusState private var focused: Bool
-    @Environment(\.scenePhase) private var phase
-
-    var body: some View {
-        VStack(spacing: 6) {
-            if let note = voice.note {
-                Text(note).font(.maco(.footnote)).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                leading()
-                TextField(voice.active ? "正在听写…" : placeholder, text: $text, axis: .vertical)
-                    .font(.maco(.body)).lineLimit(1...4).focused($focused)
-                    .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 44)
-                    .glass(Capsule(), interactive: false)
-                    .accessibilityIdentifier("composer.field")
-                Button {
-                    if voice.active { voice.stop() }
-                    else if !text.trimmed.isEmpty { focused = false; submit() }
-                    else {
-                        focused = false
-                        let prefix = text
-                        Task { await voice.start { text = prefix + $0 } }
-                    }
-                } label: {
-                    if busy || voice.starting { ProgressView().frame(width: 44, height: 44).glass(Circle()) }
-                    else {
-                        RoundIcon(symbol: voice.active ? "stop.fill" : (text.trimmed.isEmpty ? "mic.fill" : "arrow.up"),
-                                  diameter: 44, dark: !text.trimmed.isEmpty && !voice.active)
-                    }
-                }
-                .accessibilityLabel(voice.active ? "结束听写" : (text.trimmed.isEmpty ? "听写" : "提交"))
-                .accessibilityIdentifier("composer.action")
-            }
-        }
-        .buttonStyle(.plain).disabled(busy || voice.starting)
-        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
-        .onAppear { if autofocus { focused = true } }
-        .onDisappear { voice.stop() }
-        .onChange(of: phase) { _, phase in if phase != .active { voice.stop() } }
     }
 }

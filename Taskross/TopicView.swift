@@ -14,7 +14,9 @@ private struct TopicTopEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            tracking(content.scrollEdgeEffectStyle(progress >= 1 ? .hard : .soft, for: .top))
+            tracking(content
+                .scrollEdgeEffectStyle(progress >= 1 ? .hard : .soft, for: .top)
+                .scrollEdgeEffectHidden(true, for: .bottom))
         } else if #available(iOS 18, *) {
             tracking(content)
         } else { content }
@@ -30,10 +32,26 @@ private struct TopicTopEdge: ViewModifier {
 
 private enum TopicSpace: Hashable { case viewport, scroll }
 
+private enum TopicInformation: Identifiable {
+    case description, records(EntryType), entry(Entry)
+
+    var id: String {
+        switch self {
+        case .description: "description"
+        case .records(let type): type.rawValue
+        case .entry(let entry): entry.type.rawValue + entry.id
+        }
+    }
+}
+
+private struct TopicPaging: Equatable {
+    let token: UUID
+    let categories: [EntryType]
+}
+
 struct TopicView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.openURL) private var openURL
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var detail: TopicDetail?
     @State private var tab = TopicTab.task
     @State private var query = ""
@@ -42,11 +60,13 @@ struct TopicView: View {
     @State private var showDeleted = false
     @State private var editing: EntrySelection?
     @State private var editTopic: Topic?
+    @State private var information: TopicInformation?
+    @State private var afterInformation: (() -> Void)?
     @State private var removeTopic = false
     @State private var removeEntry: EntrySelection?
     @State private var importing = false
     @State private var preview: URL?
-    @State private var loadingPage: EntryType?
+    @State private var loadingMore = false
     @State private var fetchID = UUID()
     @State private var loadedID: UUID?
     @State private var thumbnail: CGImage?
@@ -57,10 +77,13 @@ struct TopicView: View {
     let close: () -> Void
 
     private var hidden: Bool { detail?.task.deletedAt != nil }
-    private var editable: Bool { store.writable && !hidden }
-    private var needsAllPages: Bool { tab == .chats || (tab == .search && !query.trimmed.isEmpty) }
+    private var includeDeleted: Bool { showDeleted || store.filter == .deleted }
     private var collapsed: Bool { headerProgress >= 1 }
-    private var coverHeight: CGFloat { sizeClass == .regular ? 220 : 156 }
+    private var coverArt: String? {
+        guard detail?.task.coverUrl == nil else { return nil }
+        if store.isLocal && id == "example.wave" { return "TaskWave" }
+        return store.art(id)
+    }
     private var navigationTitle: String {
         switch tab {
         case .task: collapsed ? detail?.task.title ?? "" : ""
@@ -69,12 +92,24 @@ struct TopicView: View {
         }
     }
 
+    private var paging: TopicPaging? {
+        guard let loadedID else { return nil }
+        if case .records(let type) = information { return TopicPaging(token: loadedID, categories: [type]) }
+        let categories: [EntryType] = switch tab {
+        case .task, .chats: [.threads]
+        case .files: [.files, .references]
+        case .search: query.trimmed.isEmpty ? [] : EntryType.allCases
+        }
+        return TopicPaging(token: loadedID, categories: categories)
+    }
+
     private var overview: some View {
         GeometryReader { viewport in
             let safeTop = viewport.safeAreaInsets.top
-            let coversTop = store.art(id) != nil || thumbnail != nil
+            let coversTop = coverArt != nil || thumbnail != nil
+            let coverHeight = min(250, viewport.size.width / 2)
             let travel = max(1, (coversTop ? coverHeight - topOverlap : 0) + 24 + headingHeight)
-            overviewContent(travel: travel, coversTop: coversTop)
+            overviewContent(travel: travel, coverHeight: coversTop ? coverHeight : nil)
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     max(0, safeTop - proxy.frame(in: .named(TopicSpace.viewport)).minY)
                 } action: { topOverlap = min(coverHeight, $0) }
@@ -95,42 +130,52 @@ struct TopicView: View {
         .coordinateSpace(name: TopicSpace.viewport)
     }
 
-    private func overviewContent(travel: CGFloat, coversTop: Bool) -> some View {
+    private func overviewContent(travel: CGFloat, coverHeight: CGFloat?) -> some View {
         ScrollView {
             if let detail {
                 VStack(alignment: .leading, spacing: 0) {
-                    if coversTop {
+                    if let coverHeight {
                         Color.clear.frame(height: coverHeight).overlay {
-                            if let art = store.art(id) { Image(art).resizable().scaledToFill() }
+                            if let coverArt { Image(coverArt).resizable().scaledToFill() }
                             else if let thumbnail { Image(decorative: thumbnail, scale: 1).resizable().scaledToFill() }
-                        }
-                            .clipped().accessibilityHidden(true)
+                        }.clipped().accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 17) {
-                        Text(detail.task.title)
-                            .font(.maco(.largeTitle, size: 42))
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("detail.heading")
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
-                        if let summary = detail.task.summary { Text(summary).font(.maco(.body)).lineSpacing(4).textSelection(.enabled) }
-                        if let group = detail.group {
-                            Label(group.name, systemImage: "folder").font(.maco(.caption)).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            TaskAvatars(user: store.account, threads: visibleItems(.threads), hasMore: detail.threads?.nextCursor != nil) {
+                                tab = .chats
+                            }
+                            Text(detail.task.title)
+                                .font(.maco(.largeTitle, size: 32).weight(.semibold)).tracking(-0.32)
+                                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("detail.heading")
                         }
-                        ForEach(EntryType.allCases) { type in
-                            if let page = detail[type] { section(type, page: page) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
+                        if !detail.task.description.isEmpty {
+                            TaskDescriptionPreview(text: detail.task.description) { information = .description }
                         }
-                    }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 26)
-                }.frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        if #available(iOS 18, *) { return 0 }
-                        return min(1, max(0, -proxy.frame(in: .named(TopicSpace.scroll)).minY / travel))
-                    } action: { value in
-                        if #unavailable(iOS 18) { headerProgress = value }
+                        if let events = detail.events, !visibleItems(.events).isEmpty || events.nextCursor != nil {
+                            VStack(alignment: .leading, spacing: 12) {
+                                sectionTitle(EntryType.events.label)
+                                ForEach(visibleItems(.events)) { entry in recordRow(entry) }
+                                moreButton(.events)
+                            }
+                        }
+                        compactSection(.files)
+                        compactSection(.references)
                     }
-            } else if note == nil {
-                ProgressView().padding(.top, 90)
+                    .padding(24).padding(.bottom, 18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    if #available(iOS 18, *) { return 0 }
+                    return min(1, max(0, -proxy.frame(in: .named(TopicSpace.scroll)).minY / travel))
+                } action: { value in
+                    if #unavailable(iOS 18) { headerProgress = value }
+                }
             }
         }
+        .overlay { initialProgress }
         .background(Color(uiColor: .systemBackground))
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
@@ -139,7 +184,7 @@ struct TopicView: View {
     }
 
     var body: some View {
-        TopicTabs(selection: $tab, query: $query) { destination in
+        TopicTabs(selection: $tab) { destination in
             Group {
                 if destination == .task { overview }
                 else { recordsPage(destination) }
@@ -155,61 +200,34 @@ struct TopicView: View {
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbarBackground(tab == .task && collapsed ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(tab == .task && !collapsed ? .hidden : .visible, for: .navigationBar)
         .toolbar {
-            if let topic = detail?.task, !hidden || store.writable {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if hidden {
-                            Button("恢复主题") { changeTopic(.restore) }
-                        } else {
-                            if editable && !showDeleted {
-                                if tab == .task {
-                                    Menu {
-                                        ForEach(EntryType.allCases) { type in addEntryButton(type) }
-                                        importButton
-                                    } label: { Label("添加记录", systemImage: "plus") }
-                                } else if tab == .files {
-                                    Section { addEntryButton(.files); importButton }
-                                }
-                            }
-                            Button { store.pin(id) } label: { Label(store.pins.contains(id) ? "取消置顶" : "置顶", systemImage: "pin") }
-                            Button { showDeleted.toggle() } label: {
-                                Label(showDeleted ? "查看当前记录" : "已删除的记录", systemImage: "clock.arrow.circlepath")
-                            }
-                            if editable {
-                                Button { editTopic = topic } label: { Label("编辑主题", systemImage: "pencil") }
-                                Menu {
-                                    Button("未分组") { move(to: nil) }
-                                    ForEach(store.groups) { group in Button(group.name) { move(to: group.id) } }
-                                } label: { Label("移动到分组", systemImage: "folder") }
-                                Button(role: .destructive) { removeTopic = true } label: { Label("删除主题", systemImage: "trash") }
-                            }
-                        }
-                    } label: { Image(systemName: "ellipsis") }
-                    .disabled(busy).accessibilityLabel("主题选项").accessibilityIdentifier("detail.options")
-                }
+            if let task = detail?.task {
+                ToolbarItem(placement: .topBarTrailing) { options(for: task) }
             }
         }
-        .task(id: "\(store.scope)/\(id)/\(store.revision)/\(showDeleted)") { await load() }
-        .task(id: needsAllPages ? loadedID : nil) {
-            guard needsAllPages, let token = loadedID else { return }
-            await loadRemainingPages(token: token)
-        }
-        .task(id: detail?.task.lastActivityAt) {
-            guard let detail else { thumbnail = nil; return }
+        .task(id: "\(store.scope)/\(id)/\(store.revision)/\(includeDeleted)/\(showDeleted)") { await load() }
+        .task(id: paging) { if let work = paging { await loadRemainingPages(work) } }
+        .task(id: store.scope) { await store.loadAgents() }
+        .task(id: detail?.task) {
+            guard let detail, coverArt == nil else { thumbnail = nil; return }
             let next = await store.thumbnail(for: detail.task, files: detail.files?.items)
             if !Task.isCancelled { thumbnail = next }
         }
         .sheet(item: $editing) { choice in EntryEditor(type: choice.type, topic: id, existing: choice.entry) }
         .sheet(item: $editTopic) { TopicEditor(topic: $0) }
+        .sheet(item: $information, onDismiss: {
+            let action = afterInformation
+            afterInformation = nil
+            action?()
+        }) { info in informationSheet(info) }
         .confirmationDialog("删除这个主题？", isPresented: $removeTopic, titleVisibility: .visible) {
             Button("删除主题", role: .destructive) { changeTopic(.delete) }
             Button("取消", role: .cancel) {}
         }
         .confirmationDialog("删除这条记录？", isPresented: Binding(get: { removeEntry != nil }, set: { if !$0 { removeEntry = nil } }),
                             titleVisibility: .visible, presenting: removeEntry) { value in
-            Button("删除记录", role: .destructive) { if let entry = value.entry { changeEntry(entry, value.type, action: "delete") } }
+            Button("删除记录", role: .destructive) { if let entry = value.entry { changeEntry(entry, action: "delete") } }
             Button("取消", role: .cancel) {}
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
@@ -226,9 +244,42 @@ struct TopicView: View {
         .onDisappear { Self.removePreview(preview) }
     }
 
+    private func options(for topic: Topic) -> some View {
+        Menu {
+            if hidden {
+                Button("恢复主题") { changeTopic(.restore) }
+            } else {
+                if !showDeleted {
+                    switch tab {
+                    case .task:
+                        Menu {
+                            ForEach(EntryType.allCases) { type in addEntryButton(type) }
+                            importButton
+                        } label: { Label("添加记录", systemImage: "plus") }
+                    case .chats: addEntryButton(.threads)
+                    case .files:
+                        Section { addEntryButton(.files); addEntryButton(.references); importButton }
+                    case .search: EmptyView()
+                    }
+                }
+                Button { store.pin(id) } label: { Label(store.pins.contains(id) ? "取消置顶" : "置顶", systemImage: "pin") }
+                Button { showDeleted.toggle() } label: {
+                    Label(showDeleted ? "查看当前记录" : "已删除的记录", systemImage: "clock.arrow.circlepath")
+                }
+                Button { editTopic = topic } label: { Label("编辑主题", systemImage: "pencil") }
+                Menu {
+                    Button("未分组") { move(to: nil) }
+                    ForEach(store.groups) { group in Button(group.name) { move(to: group.id) } }
+                } label: { Label("移动到分组", systemImage: "folder") }
+                Button(role: .destructive) { removeTopic = true } label: { Label("删除主题", systemImage: "trash") }
+            }
+        } label: { Image(systemName: "ellipsis") }
+        .disabled(busy).accessibilityLabel("主题选项").accessibilityIdentifier("detail.options")
+    }
+
     private func addEntryButton(_ type: EntryType) -> some View {
         Button { editing = EntrySelection(type: type, entry: nil) } label: {
-            Label(type == .files ? "添加链接" : type.label, systemImage: type.icon)
+            Label(type == .files ? "文件链接" : type.editorName, systemImage: type.icon)
         }
     }
 
@@ -236,172 +287,256 @@ struct TopicView: View {
         Button { importing = true } label: { Label("导入文件", systemImage: "doc.badge.plus") }
     }
 
-    @ViewBuilder private func recordsPage(_ destination: TopicTab) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                if let detail {
-                    let pending = EntryType.allCases.contains { detail[$0]?.nextCursor != nil }
-                    switch destination {
-                    case .files:
-                        if let page = detail.files,
-                           page.items.contains(where: { ($0.deletedAt != nil) == showDeleted }) || page.nextCursor != nil {
-                            section(.files, page: page, showHeading: false)
-                        } else { ContentUnavailableView("暂无文件", systemImage: TopicTab.files.symbol()) }
-                    case .chats:
-                        let chats = detail.chatSources(deleted: showDeleted)
-                        ForEach(chats) { chat in
-                            if let url = chat.url {
-                                Link(destination: url) { Label(chat.title, systemImage: "person") }
-                            } else { Label(chat.title, systemImage: "person") }
-                        }
-                        if pending && note == nil { ProgressView().frame(maxWidth: .infinity) }
-                        else if chats.isEmpty && note == nil { ContentUnavailableView("暂无关联对话", systemImage: "person") }
-                    case .search:
-                        if !query.trimmed.isEmpty { searchResults(detail, pending: pending) }
-                    case .task: EmptyView()
+    private func visibleItems(_ type: EntryType) -> [Entry] {
+        (detail?[type]?.items ?? []).filter { ($0.deletedAt != nil) == showDeleted }
+    }
+
+    @ViewBuilder private func compactSection(_ type: EntryType) -> some View {
+        let items = visibleItems(type)
+        let pending = detail?[type]?.nextCursor != nil
+        if !items.isEmpty || pending {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionTitle(type.label)
+                ForEach(items.prefix(2)) { entry in recordRow(entry) }
+                if items.count > 2 || pending {
+                    Button { information = .records(type) } label: {
+                        Text(pending ? "…" : "+\(items.count - 2)").font(.maco(.caption2).weight(.semibold))
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .frame(width: 28, height: 28).background(.primary, in: Circle())
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     }
-                } else if note == nil { ProgressView().frame(maxWidth: .infinity) }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, -34)
+                    .accessibilityLabel("Show all \(type.label)")
+                }
             }
-            .frame(maxWidth: 700, alignment: .leading).padding(24).frame(maxWidth: .infinity)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await load() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if destination == .search { TopicSearchField(query: $query).frame(maxWidth: 700) }
         }
     }
 
-    @ViewBuilder private func searchResults(_ detail: TopicDetail, pending: Bool) -> some View {
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.maco(.headline, size: 17).weight(.semibold)).accessibilityAddTraits(.isHeader)
+    }
+
+    private var filesAndLinks: [Entry] {
+        let files = visibleItems(.files)
+        var added = Set(files.compactMap { $0.file?.fileUrl?.webURL })
+        let links = visibleItems(.references).filter { entry in
+            guard case .reference(let reference) = entry.content, let url = reference.referenceSource.webURL else { return false }
+            return added.insert(url).inserted
+        }
+        return files + links
+    }
+
+    @ViewBuilder private func recordsPage(_ destination: TopicTab) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 17) {
+                if let detail {
+                    switch destination {
+                    case .files:
+                        timeline(filesAndLinks, categories: [.files, .references], empty: "暂无文件或网页链接", icon: TopicTab.files.symbol())
+                    case .chats:
+                        timeline(visibleItems(.threads), categories: [.threads], empty: "暂无关联对话", icon: TopicTab.chats.symbol())
+                    case .search:
+                        if !query.trimmed.isEmpty { searchResults(detail) }
+                    case .task: EmptyView()
+                    }
+                }
+            }
+            .frame(maxWidth: 700, alignment: .leading).padding(24).frame(maxWidth: .infinity)
+        }
+        .overlay { initialProgress }
+        .background(Color(uiColor: .systemBackground))
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await load() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if destination == .search {
+                TopicSearchField(query: $query).frame(maxWidth: 700)
+            }
+        }
+    }
+
+    @ViewBuilder private var initialProgress: some View {
+        if detail == nil && note == nil {
+            ProgressView().accessibilityIdentifier("detail.loading")
+        }
+    }
+
+    @ViewBuilder private func timeline(_ entries: [Entry], categories: [EntryType], empty: String, icon: String) -> some View {
+        let calendar = Calendar.current
+        let days = Dictionary(grouping: entries) { $0.displayDate.map(calendar.startOfDay(for:)) }
+        ForEach(days.keys.sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) }, id: \.self) { day in
+            LazyVStack(alignment: .leading, spacing: 12) {
+                sectionTitle(day.map(dayLabel) ?? "Undated")
+                ForEach(days[day, default: []].sorted(by: timelineOrder)) { entry in recordRow(entry) }
+            }
+        }
+        if categories.contains(where: { detail?[$0]?.nextCursor != nil }) {
+            if note == nil { ProgressView().frame(maxWidth: .infinity) }
+        } else if entries.isEmpty { ContentUnavailableView(empty, systemImage: icon) }
+    }
+
+    private func timelineOrder(_ first: Entry, _ second: Entry) -> Bool {
+        let firstTime = first.displayDate ?? first.createdAt
+        let secondTime = second.displayDate ?? second.createdAt
+        return (firstTime, first.id) > (secondTime, second.id)
+    }
+
+    private func dayLabel(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    @ViewBuilder private func searchResults(_ detail: TopicDetail) -> some View {
         let titleMatches = query.split(whereSeparator: \.isWhitespace).allSatisfy { term in
-            [detail.task.title, detail.task.summary ?? ""].contains { $0.localizedStandardContains(String(term)) }
+            [detail.task.title, detail.task.description].contains { $0.localizedStandardContains(String(term)) }
         }
-        let hits = EntryType.allCases.map { type in
-            (type, (detail[type]?.items ?? []).filter { ($0.deletedAt != nil) == showDeleted && $0.matches(query) })
-        }
+        let hits = EntryType.allCases.map { type in (type, visibleItems(type).filter { $0.matches(query) }) }
         if titleMatches {
             Button { tab = .task } label: { Label(detail.task.title, systemImage: TopicTab.task.symbol(selected: true)) }
         }
         ForEach(hits, id: \.0) { type, items in
-            if !items.isEmpty { section(type, page: RecordPage(items: items), showHeading: true) }
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionTitle(type.label)
+                    ForEach(items) { entry in recordRow(entry) }
+                }
+            }
         }
-        if pending && note == nil { ProgressView().frame(maxWidth: .infinity) }
-        else if !titleMatches && hits.allSatisfy({ $0.1.isEmpty }) && note == nil { ContentUnavailableView.search(text: query) }
+        if EntryType.allCases.contains(where: { detail[$0]?.nextCursor != nil }) {
+            if note == nil { ProgressView().frame(maxWidth: .infinity) }
+        } else if !titleMatches && hits.allSatisfy({ $0.1.isEmpty }) && note == nil {
+            ContentUnavailableView.search(text: query)
+        }
     }
 
-    @ViewBuilder private func section(_ type: EntryType, page: RecordPage, showHeading: Bool? = nil) -> some View {
-        let items = page.items.filter { showDeleted ? $0.deletedAt != nil : $0.deletedAt == nil }
-        if !items.isEmpty || page.nextCursor != nil {
-            VStack(alignment: .leading, spacing: tab == .files ? 16 : 13) {
-                if showHeading ?? (type != .context || showDeleted) {
-                    Text(type.label).font(.maco(.headline)).accessibilityAddTraits(.isHeader)
-                }
-                ForEach(items) { entry in
-                    row(entry, type)
-                        .contextMenu {
-                            if let url = entry.source?.webURL {
-                                Link(destination: url) { Label("查看来源", systemImage: "arrow.up.right") }
+    private func recordRow(_ entry: Entry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            recordContent(entry)
+                .accessibilityIdentifier("record.\(entry.id)")
+                .contextMenu {
+                    if case .thread = entry.content, entry.deletedAt == nil {
+                        Button { information = .entry(entry) } label: { Label("查看摘要", systemImage: "text.alignleft") }
+                    }
+                    if !hidden {
+                        if entry.deletedAt == nil {
+                            Button { closeInformation { editing = EntrySelection(type: entry.type, entry: entry) } } label: {
+                                Label("编辑", systemImage: "pencil")
                             }
-                            if editable {
-                                if entry.deletedAt == nil {
-                                    Button { editing = EntrySelection(type: type, entry: entry) } label: { Label("编辑", systemImage: "pencil") }
-                                    Button(role: .destructive) { removeEntry = EntrySelection(type: type, entry: entry) } label: { Label("删除", systemImage: "trash") }
-                                } else {
-                                    Button { changeEntry(entry, type, action: "restore") } label: { Label("恢复记录", systemImage: "arrow.uturn.backward") }
-                                }
+                            Button(role: .destructive) { closeInformation { removeEntry = EntrySelection(type: entry.type, entry: entry) } } label: {
+                                Label("删除", systemImage: "trash")
                             }
+                        } else {
+                            Button { changeEntry(entry, action: "restore") } label: { Label("恢复记录", systemImage: "arrow.uturn.backward") }
                         }
-                    if showDeleted && editable {
-                        Button("恢复记录") { changeEntry(entry, type, action: "restore") }.font(.maco(.footnote)).disabled(busy)
                     }
                 }
-                if let after = page.nextCursor {
-                    Button("更多\(type.label)") { more(type, after: after) }.font(.maco(.subheadline)).disabled(loadingPage != nil)
-                }
-            }.padding(.top, type == .context ? 1 : 5)
+            if showDeleted && !hidden {
+                Button("恢复记录") { changeEntry(entry, action: "restore") }.font(.maco(.footnote)).disabled(busy)
+            }
         }
     }
 
-    @ViewBuilder private func row(_ entry: Entry, _ type: EntryType) -> some View {
-        switch type {
-        case .context:
-            VStack(alignment: .leading, spacing: 6) {
-                if let title = entry.title { Text(title).font(.maco(.headline)) }
-                Text(entry.body ?? "").font(.maco(.body)).lineSpacing(4).textSelection(.enabled)
-            }
-        case .todos:
+    @ViewBuilder private func recordContent(_ entry: Entry) -> some View {
+        let canOpen = entry.deletedAt == nil && !hidden
+        switch entry.content {
+        case .thread(let thread):
             Button {
-                let status = entry.status == "done" ? "open" : "done"
-                changeEntry(entry, type, action: "update", fields: ["status": .string(status)])
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 11) {
-                    Image(systemName: entry.status == "done" ? "checkmark.circle.fill" : (entry.status == "cancelled" ? "minus.circle" : "circle"))
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.headline).strikethrough(entry.status == "done").foregroundStyle(entry.status == "open" ? .primary : .secondary)
-                        if let description = entry.description { Text(description).font(.maco(.subheadline)).foregroundStyle(.secondary) }
-                        if let due = entry.due, let text = Self.dueText(due) { Text(text).font(.maco(.caption)).foregroundStyle(.secondary) }
+                if let url = thread.threadLink.webURL, canOpen { openURL(url) }
+                else { information = .entry(entry) }
+            } label: { ThreadCard(thread: thread, canOpen: canOpen && thread.threadLink.webURL != nil) }
+                .buttonStyle(.plain)
+        case .event(let event):
+            Button {
+                if event.isCalendarEvent || !canOpen { information = .entry(entry) }
+                else { changeEntry(entry, action: "update", fields: ["event_completed": .bool(!event.eventCompleted)]) }
+            } label: { ActionCard(event: event) }
+                .buttonStyle(.plain).disabled(busy)
+        case .file(let file):
+            if let url = file.webpage {
+                websiteRow(url: url, title: file.fileName, canOpen: canOpen, filesStyle: true)
+            } else if file.uploadId != nil || file.fileUrl?.webURL != nil {
+                Button {
+                    if file.uploadId == nil, let url = file.fileUrl?.webURL { openURL(url) }
+                    else { closeInformation { run { preview = try await store.preview(entry) } } }
+                } label: { FileCard(file: file, title: entry.headline) }
+                    .buttonStyle(.plain).disabled(!canOpen || busy)
+            } else { FileCard(file: file, title: entry.headline) }
+        case .reference(let reference):
+            if let url = reference.referenceSource.webURL {
+                websiteRow(url: url, title: nil, canOpen: canOpen, filesStyle: tab == .files)
+            } else {
+                Label(reference.referenceSource, systemImage: "text.alignleft")
+                    .padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .taskCardSurface(Color("FileCardSurface")).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func websiteRow(url: URL, title: String?, canOpen: Bool, filesStyle: Bool) -> some View {
+        Button { openURL(url) } label: {
+            LinkCard(url: url, title: title, titleFont: filesStyle ? FileCard.titleFont : .maco(.body, size: 17).weight(.medium))
+        }
+            .buttonStyle(.plain).disabled(!canOpen)
+    }
+
+    private func closeInformation(_ action: @escaping () -> Void) {
+        guard information != nil else { action(); return }
+        afterInformation = action
+        information = nil
+    }
+
+    @ViewBuilder private func informationSheet(_ info: TopicInformation) -> some View {
+        switch info {
+        case .description:
+            if let task = detail?.task {
+                TaskInformationSheet(title: "Task", height: 260) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(task.title).font(.maco(.title2).weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        Text(task.description).font(.maco(.body)).lineSpacing(3).textSelection(.enabled)
+                    }.padding(.horizontal, 8).padding(.top, 5)
+                }
+            }
+        case .records(let type):
+            TaskInformationSheet(title: type.label, height: 312) {
+                LazyVStack(spacing: 12) {
+                    ForEach(visibleItems(type)) { entry in recordRow(entry) }
+                    if detail?[type]?.nextCursor != nil {
+                        if note == nil { ProgressView().frame(maxWidth: .infinity) }
+                        else { moreButton(type) }
                     }
-                    Spacer(minLength: 0)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(!editable || busy || entry.deletedAt != nil)
-                .accessibilityValue(entry.status == "done" ? "已完成" : (entry.status == "cancelled" ? "已取消" : "未完成"))
-        case .files:
-            Button {
-                run {
-                    if entry.kind == "upload" { preview = try await store.preview(entry) }
-                    else { openURL(try TaskrossAPI.fileLink(entry.url ?? "")) }
                 }
-            } label: {
-                if tab == .files {
-                    FileCard(entry: entry)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(entry.headline, systemImage: entry.kind == "link" ? "link" : "doc")
-                            .font(.maco(.subheadline).weight(.medium)).foregroundStyle(.primary)
-                        if let description = entry.description { Text(description).font(.maco(.footnote)).foregroundStyle(.secondary) }
-                    }.padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
-                }
-            }.buttonStyle(.plain).disabled(entry.deletedAt != nil || hidden || busy)
-        case .events:
-            HStack(alignment: .firstTextBaseline, spacing: 11) {
-                Image(systemName: "calendar").foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.headline).strikethrough(entry.status == "cancelled")
-                    if let text = Self.eventText(entry) { Text(text).font(.maco(.subheadline)).foregroundStyle(.secondary) }
-                    if let description = entry.description { Text(description).font(.maco(.subheadline)).foregroundStyle(.secondary) }
-                }
+            }
+        case .entry(let entry):
+            TaskInformationSheet(title: entry.type.label, height: 260) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(entry.headline).font(.maco(.title2).weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    switch entry.content {
+                    case .thread(let thread):
+                        if !thread.threadDescription.isEmpty { Text(thread.threadDescription).textSelection(.enabled) }
+                        if !thread.threadTags.isEmpty { Text(thread.threadTags.joined(separator: " · ")).foregroundStyle(.secondary) }
+                    case .event(let event):
+                        if let time = event.displayTime { Label(time, systemImage: "calendar").foregroundStyle(.secondary) }
+                        if let description = event.eventDescription { Text(description).textSelection(.enabled) }
+                        ForEach(event.eventChecklists.indices, id: \.self) { index in
+                            Label(event.eventChecklists[index], systemImage: "circle")
+                        }
+                    default: EmptyView()
+                    }
+                }.padding(.horizontal, 8).padding(.top, 5)
             }
         }
     }
 
-    private static func dueText(_ due: Due) -> String? {
-        if due.kind == "date" { return Wire.day(due.date)?.formatted(date: .abbreviated, time: .omitted) }
-        return due.at.flatMap(Wire.parseInstant)?.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    private static func eventText(_ entry: Entry) -> String? {
-        var pieces: [String] = []
-        if let time = entry.time {
-            if time.kind == "all_day", let day = Wire.day(time.startDate) {
-                var text = day.formatted(date: .abbreviated, time: .omitted)
-                if let end = Wire.day(time.endDate), let last = Calendar.current.date(byAdding: .day, value: -1, to: end),
-                   last > day { text += " – " + last.formatted(date: .abbreviated, time: .omitted) }
-                pieces.append(text)
-            } else if let start = time.startsAt.flatMap(Wire.parseInstant) {
-                var text = start.formatted(date: .abbreviated, time: .shortened)
-                if let end = time.endsAt.flatMap(Wire.parseInstant) { text += " – " + end.formatted(date: Calendar.current.isDate(start, inSameDayAs: end) ? .omitted : .abbreviated, time: .shortened) }
-                pieces.append(text)
-            }
+    @ViewBuilder private func moreButton(_ type: EntryType) -> some View {
+        if let after = detail?[type]?.nextCursor {
+            Button("More \(type.label)") { more(type, after: after) }
+                .font(.maco(.subheadline)).disabled(loadingMore)
         }
-        if let place = entry.location { pieces.append(place) }
-        if entry.status == "cancelled" { pieces.append("已取消") }
-        if entry.status == "occurred" { pieces.append("已发生") }
-        return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
     }
 
-    private func changeEntry(_ entry: Entry, _ type: EntryType, action: String, fields: Fields = [:]) {
-        run { try await store.saveEntry(type: type, parent: id, existing: entry, action: action, fields: fields) }
+    private func changeEntry(_ entry: Entry, action: String, fields: Fields = [:]) {
+        run { try await store.saveEntry(type: entry.type, parent: id, existing: entry, action: action, fields: fields) }
     }
 
     private func move(to group: String?) {
@@ -422,6 +557,7 @@ struct TopicView: View {
         Task {
             defer { busy = false }
             do { try await operation() }
+            catch is CancellationError { return }
             catch { await load(); if !Task.isCancelled { note = store.message(error) } }
         }
     }
@@ -430,56 +566,80 @@ struct TopicView: View {
         let token = UUID()
         fetchID = token
         loadedID = nil
+        let deleted = includeDeleted
+        if let saved = await store.cachedDetail(id, deleted: deleted) {
+            guard token == fetchID, !Task.isCancelled else { return }
+            detail = saved
+        }
         do {
-            let fresh = try await store.detail(id, deleted: showDeleted || store.filter == .deleted)
+            try Task.checkCancellation()
+            guard token == fetchID else { return }
+            let fresh = try await store.detail(id, deleted: deleted)
             guard token == fetchID, !Task.isCancelled else { return }
             detail = fresh
-            loadedID = token
             note = nil
+            await store.rememberDetail(fresh, deleted: deleted)
+            guard token == fetchID, !Task.isCancelled else { return }
+            loadedID = token
         } catch {
             guard token == fetchID, !Task.isCancelled else { return }
-            if case ClientError.missing = error { detail = nil }
-            if case ClientError.server(let code, _, _) = error, [401, 403, 404].contains(code) { detail = nil }
+            switch error {
+            case ClientError.missing, ClientError.server(404, _, _):
+                detail = nil
+                if !deleted { await store.forgetDetail(id) }
+            case ClientError.server(401, _, _), ClientError.server(403, _, _): detail = nil
+            default: break
+            }
             note = store.message(error)
         }
     }
 
     private func more(_ type: EntryType, after: String) {
-        guard loadingPage == nil else { return }
+        guard !loadingMore else { return }
         let token = fetchID
-        loadingPage = type
+        loadingMore = true
         note = nil
         Task {
-            defer { loadingPage = nil }
-            do { try await appendPage(type, after: after, token: token) }
+            defer { loadingMore = false }
+            do { try await appendPages([type: after], token: token) }
             catch { if !Task.isCancelled && token == fetchID { note = store.message(error) } }
         }
     }
 
-    private func loadRemainingPages(token: UUID) async {
+    private func loadRemainingPages(_ paging: TopicPaging) async {
+        var previous: [EntryType: Set<String>] = [:]
         do {
-            for type in EntryType.allCases {
-                var seen = Set<String>()
-                while let cursor = detail?[type]?.nextCursor {
-                    guard seen.insert(cursor).inserted else { throw ClientError.invalidResponse }
-                    try await appendPage(type, after: cursor, token: token)
+            while true {
+                var cursors: [EntryType: String] = [:]
+                for type in paging.categories {
+                    if let cursor = detail?[type]?.nextCursor {
+                        guard previous[type, default: []].insert(cursor).inserted else { throw ClientError.invalidResponse }
+                        cursors[type] = cursor
+                    }
                 }
+                guard !cursors.isEmpty else { return }
+                try await appendPages(cursors, token: paging.token)
             }
-        } catch { if !Task.isCancelled && token == fetchID { note = store.message(error) } }
+        } catch { if !Task.isCancelled && paging.token == fetchID { note = store.message(error) } }
     }
 
-    private func appendPage(_ type: EntryType, after: String, token: UUID) async throws {
+    private func appendPages(_ cursors: [EntryType: String], token: UUID) async throws {
         try Task.checkCancellation()
         guard token == fetchID else { throw CancellationError() }
-        let next = try await store.detail(id, deleted: showDeleted || hidden, category: type, after: after)
+        let categories = EntryType.allCases.filter { cursors[$0] != nil }
+        let deleted = includeDeleted
+        let next = try await store.detail(id, deleted: deleted, categories: categories, after: cursors)
         try Task.checkCancellation()
         guard token == fetchID else { throw CancellationError() }
-        guard var current = detail?[type], current.nextCursor == after else { return }
-        guard let page = next[type], page.nextCursor != after else { throw ClientError.invalidResponse }
-        let known = Set(current.items.map(\.id))
-        current.items += page.items.filter { !known.contains($0.id) }
-        current.nextCursor = page.nextCursor
-        detail?[type] = current
+        for (type, after) in cursors {
+            guard var current = detail?[type], current.nextCursor == after else { continue }
+            guard let page = next[type], page.nextCursor != after else { throw ClientError.invalidResponse }
+            let known = Set(current.items.map(\.id))
+            current.items += page.items.filter { !known.contains($0.id) }
+            current.nextCursor = page.nextCursor
+            detail?[type] = current
+        }
+        if let detail { await store.rememberDetail(detail, deleted: deleted) }
     }
 
     nonisolated private static func readFile(_ url: URL) async throws -> (Data, String) {

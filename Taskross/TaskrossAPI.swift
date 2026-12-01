@@ -1,13 +1,15 @@
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 
-private struct Envelope<Value: Decodable>: Decodable { let data: Value }
+private struct Envelope<Value: Decodable>: Decodable { let ok: Bool; let data: Value }
 private struct FetchResult: Decodable { let items: [TopicDetail] }
 private struct WriteResult<Record: Decodable>: Decodable {
     struct Item: Decodable { let record: Record }
     let items: [Item]
 }
 private struct V1Page<Record: Decodable>: Decodable { let items: [Record]; let nextCursor: String? }
+private struct AgentPage: Decodable { let agents: [AgentProfile]; let nextCursor: String? }
 private struct UserResponse: Decodable { let user: Account }
 private struct Accepted: Decodable {}
 private struct PreparedUpload: Decodable { let uploadId: String; let uploadUrl: URL }
@@ -38,7 +40,7 @@ final class TaskrossAPI {
     private let session: URLSession
     private let defaults: UserDefaults
     private let wait: (Duration) async throws -> Void
-    private let pendingKey = "taskross.pendingOperations.v1"
+    private let pendingKey = "taskross.pendingOperations.personal"
     private var sessionEpoch = UUID()
     var sessionExpired: (() -> Void)?
 
@@ -60,8 +62,7 @@ final class TaskrossAPI {
     }
 
     static func fileLink(_ text: String) throws -> URL {
-        guard let url = URL(string: text.trimmed), url.scheme?.lowercased() == "https",
-              url.host?.isEmpty == false, url.user == nil, url.password == nil else { throw ClientError.invalidLink }
+        guard let url = text.webURL, url.scheme?.lowercased() == "https" else { throw ClientError.invalidLink }
         return url
     }
 
@@ -111,7 +112,7 @@ final class TaskrossAPI {
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let code = failure?.code ?? raw?["code"] as? String ?? raw?["error"] as? String ?? ""
             let status = http.statusCode
-            if status == 401, let path = request.url?.path, path.hasPrefix("/v1/") || path.hasPrefix("/v2/") {
+            if status == 401, let path = request.url?.path, path.hasPrefix("/v1/") {
                 sessionEpoch = UUID()
                 sessionExpired?()
             }
@@ -148,13 +149,6 @@ final class TaskrossAPI {
         return result?.user
     }
 
-    func signIn(email: String, password: String) async throws -> Account {
-        let response: UserResponse = try await json("/api/auth/sign-in/email", method: "POST",
-            body: ["email": .string(email), "password": .string(password), "rememberMe": .bool(true)], retry: false)
-        sessionEpoch = UUID()
-        return response.user
-    }
-
     func signIn(googleIDToken: String, nonce: String) async throws -> Account {
         let response: UserResponse = try await json("/api/auth/sign-in/social", method: "POST", body: [
             "provider": "google", "idToken": .object(["token": .string(googleIDToken), "nonce": .string(nonce)])
@@ -163,85 +157,102 @@ final class TaskrossAPI {
         return response.user
     }
 
-    func signUp(name: String, email: String, password: String) async throws {
-        let _: Accepted = try await json("/api/auth/sign-up/email", method: "POST",
-            body: ["name": .string(name), "email": .string(email), "password": .string(password)], retry: false)
-    }
-
-    func resend(email: String) async throws {
-        let _: Accepted = try await json("/api/auth/send-verification-email", method: "POST",
-            body: ["email": .string(email)], retry: false)
-    }
-
     func signOut() async throws {
         let _: Accepted = try await json("/api/auth/sign-out", method: "POST", body: [:], retry: false)
         sessionEpoch = UUID()
     }
 
-    func workspaces() async throws -> [Workspace] {
-        try await list("/v1/workspaces")
-    }
-
-    func connections(workspace: String) async throws -> [AgentConnection] {
-        try await list("/v1/workspaces/\(workspace)/connections")
-    }
-
-    private func list<R: Decodable>(_ path: String) async throws -> [R] {
-        var items: [R] = []
+    func connections() async throws -> [AgentConnection] {
+        var items: [AgentConnection] = []
         var cursor: String?
+        var seen: Set<String> = []
         repeat {
-            var components = URLComponents()
-            components.path = path
-            components.queryItems = [URLQueryItem(name: "limit", value: "100")]
-            if let cursor { components.queryItems?.append(URLQueryItem(name: "cursor", value: cursor)) }
-            let page: V1Page<R> = try await json(components.string!)
+            let path = try Self.pagePath("/v1/connections", cursor: cursor)
+            let page: V1Page<AgentConnection> = try await json(path)
             items += page.items
             cursor = page.nextCursor
+            if let cursor, !seen.insert(cursor).inserted { throw ClientError.invalidResponse }
         } while cursor != nil
         return items
     }
 
-    func createWorkspace(name: String, user: String) async throws -> Workspace {
-        struct Created: Decodable { let id: String; let name: String }
-        let created: Created = try await v1Write("/v1/workspaces", scope: user, body: ["name": .string(name)])
-        return Workspace(id: created.id, name: created.name, role: "owner")
+    func agents() async throws -> [AgentProfile] {
+        var items: [AgentProfile] = []
+        var cursor: String?
+        var seen: Set<String> = []
+        repeat {
+            let path = try Self.pagePath("/v1/agents", cursor: cursor)
+            let page: AgentPage = try await business(path, method: "GET")
+            items += page.agents
+            cursor = page.nextCursor
+            if let cursor, !seen.insert(cursor).inserted { throw ClientError.invalidResponse }
+        } while cursor != nil
+        return items
+    }
+
+    private static func pagePath(_ path: String, cursor: String?) throws -> String {
+        var components = URLComponents()
+        components.path = path
+        components.queryItems = [URLQueryItem(name: "limit", value: "100")]
+        if let cursor { components.queryItems?.append(URLQueryItem(name: "cursor", value: cursor)) }
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let value = components.string else { throw ClientError.invalidResponse }
+        return value
     }
 
     func revoke(connection: String, scope: String) async throws -> AgentConnection {
-        try await v1Write("/v1/connections/\(connection)/revoke", scope: scope, body: [:])
-    }
-
-    private func v1Write<R: Decodable>(_ path: String, scope: String, body: Fields) async throws -> R {
-        let operation = identity(scope: scope, route: path, method: "POST", content: try Wire.encoder.encode(body))
-        var request = try makeRequest(path, method: "POST", body: body)
+        let path = "/v1/connections/\(try Self.pathComponent(connection))"
+        let operation = identity(scope: scope, route: path, method: "DELETE", content: Data())
+        var request = try makeRequest(path, method: "DELETE", body: [:])
         request.setValue(operation.id, forHTTPHeaderField: "Idempotency-Key")
-        let data = try await perform(request, retry: true)
-        let record = try Wire.decoder.decode(R.self, from: data)
-        forget(operation.key)
-        return record
+        do {
+            let data = try await perform(request, retry: true)
+            let record = try Wire.decoder.decode(AgentConnection.self, from: data)
+            forget(operation.key)
+            return record
+        } catch let error as ClientError {
+            discardRejectedOperation(operation.key, error: error)
+            throw error
+        }
     }
 
-    func search<R: Decodable>(_ type: R.Type, workspace: String, target: String, query: String,
+    func search<R: Decodable>(_ type: R.Type, target: String, query: String,
                               filters: Fields = [:], cursor: String? = nil) async throws -> SearchPage<R> {
-        var body: Fields = ["target": .string(target), "query": .string(query), "filters": .object(filters), "limit": .number(40)]
+        var body = filters
+        body["target"] = .string(target)
+        body["query"] = .string(query)
+        body["limit"] = .number(20)
         if let cursor { body["cursor"] = .string(cursor) }
-        let result: Envelope<SearchPage<R>> = try await json("/v2/workspaces/\(workspace)/tasks/search", method: "POST", body: body)
+        return try await business("/v1/tasks/search", body: body)
+    }
+
+    func fetch(id: String, categories: [EntryType] = EntryType.allCases,
+               cursors: Fields = [:], deleted: Bool = false) async throws -> TopicDetail {
+        let body: Fields = ["task_ids": .array([.string(id)]), "include": .array(categories.map { .string($0.rawValue) }),
+                            "content_limit": .number(10), "content_cursors": .object(cursors), "include_deleted": .bool(deleted)]
+        let result: FetchResult = try await business("/v1/tasks/fetch", body: body)
+        guard let item = result.items.first(where: { $0.task.id == id }) else { throw ClientError.missing }
+        return item
+    }
+
+    func fetchHeaders(ids: [String]) async throws -> [Topic] {
+        let body: Fields = ["task_ids": .array(ids.map(JSONValue.string))]
+        let result: FetchResult = try await business("/v1/tasks/fetch", body: body)
+        return result.items.map(\.task)
+    }
+
+    private func business<T: Decodable>(_ path: String, method: String = "POST", body: Fields? = nil) async throws -> T {
+        let result: Envelope<T> = try await json(path, method: method, body: body)
+        guard result.ok else { throw ClientError.invalidResponse }
         return result.data
     }
 
-    func fetch(workspace: String, id: String, categories: [EntryType] = EntryType.allCases,
-               cursors: Fields = [:], deleted: Bool = false) async throws -> TopicDetail {
-        let body: Fields = ["task_ids": .array([.string(id)]), "include": .array(categories.map { .string($0.rawValue) }),
-            "content_limit": .number(10), "content_cursors": .object(cursors), "include_deleted": .bool(deleted)]
-        let result: Envelope<FetchResult> = try await json("/v2/workspaces/\(workspace)/tasks/fetch", method: "POST", body: body)
-        guard let detail = result.data.items.first(where: { $0.task.id == id }) else { throw ClientError.missing }
-        return detail
-    }
-
-    func fetchHeaders(workspace: String, ids: [String]) async throws -> [Topic] {
-        let body: Fields = ["task_ids": .array(ids.map(JSONValue.string))]
-        let result: Envelope<FetchResult> = try await json("/v2/workspaces/\(workspace)/tasks/fetch", method: "POST", body: body)
-        return result.data.items.map(\.task)
+    private static func pathComponent(_ value: String) throws -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        guard !["", ".", ".."].contains(value), let encoded = value.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            throw ClientError.invalidResponse
+        }
+        return encoded
     }
 
     private func identity(scope: String, route: String, method: String, content: Data) -> (key: String, id: String) {
@@ -262,26 +273,37 @@ final class TaskrossAPI {
         defaults.set(pending, forKey: pendingKey)
     }
 
-    func write<R: Decodable>(_ type: R.Type, scope: String, workspace: String, route: String,
-                             method: String = "POST", item: Fields) async throws -> R {
-        let path = "/v2/workspaces/\(workspace)/\(route)"
-        let items: JSONValue = .array([.object(item.merging(["client_ref": "item"]) { _, value in value })])
-        let operation = identity(scope: scope, route: path, method: method, content: try Wire.encoder.encode(items))
-        let body: Fields = ["operation_id": .string(operation.id), "items": items]
-        do {
-            let reply: Envelope<WriteResult<R>> = try await json(path, method: method, body: body)
-            guard let record = reply.data.items.first?.record else { throw ClientError.invalidResponse }
-            forget(operation.key)
-            return record
-        } catch ClientError.server(let status, let code, let applied) {
-            if applied == false && (400..<500).contains(status) && ![408, 425, 429].contains(status) { forget(operation.key) }
-            throw ClientError.server(status, code, applied)
+    private func discardRejectedOperation(_ key: String, error: ClientError) {
+        if case .server(let status, _, false?) = error, (400..<500).contains(status), ![408, 425, 429].contains(status) {
+            forget(key)
         }
     }
 
-    func upload(scope: String, workspace: String, topic: String, name: String, mime: String, bytes: Data) async throws -> Entry {
+    func write<R: Decodable>(_ type: R.Type, scope: String, route: String,
+                             method: String = "POST", item: Fields) async throws -> R {
+        let path = "/v1/\(route)"
+        let operation = identity(scope: scope, route: path, method: method, content: try Wire.encoder.encode(item))
+        do {
+            let record: R = try await submit(path, method: method, item: item, operationID: operation.id)
+            forget(operation.key)
+            return record
+        } catch let error as ClientError {
+            discardRejectedOperation(operation.key, error: error)
+            throw error
+        }
+    }
+
+    private func submit<R: Decodable>(_ path: String, method: String = "POST", item: Fields, operationID: String) async throws -> R {
+        let items: JSONValue = .array([.object(item.merging(["client_ref": "item"]) { _, value in value })])
+        let result: WriteResult<R> = try await business(path, method: method,
+                                                       body: ["operation_id": .string(operationID), "items": items])
+        guard let record = result.items.first?.record else { throw ClientError.invalidResponse }
+        return record
+    }
+
+    func upload(scope: String, topic: String, name: String, mime: String, bytes: Data) async throws -> Entry {
         guard (1...10_485_760).contains(bytes.count) else { throw ClientError.invalidFile }
-        let path = "/v2/workspaces/\(workspace)/file-uploads"
+        let path = "/v1/file-uploads"
         let body: Fields = ["name": .string(name), "mime_type": .string(mime), "size_bytes": .number(bytes.count)]
         var fingerprint = try Wire.encoder.encode(body)
         fingerprint.append(contentsOf: SHA256.hash(data: bytes))
@@ -296,22 +318,30 @@ final class TaskrossAPI {
                 uploadId = ready
             } else {
                 let data = try await perform(prepare, retry: true)
-                let upload = try Wire.decoder.decode(Envelope<PreparedUpload>.self, from: data).data
-                guard Self.isAPIURL(upload.uploadUrl), upload.uploadUrl.path == "/v2/file-uploads/\(upload.uploadId)/content" else {
+                let result = try Wire.decoder.decode(Envelope<PreparedUpload>.self, from: data)
+                let upload = result.data
+                guard result.ok, Self.isAPIURL(upload.uploadUrl), upload.uploadUrl.query() == nil,
+                      upload.uploadUrl.path == "/v1/file-uploads/\(upload.uploadId)/content" else {
                     throw ClientError.invalidResponse
                 }
                 guard sessionEpoch == epoch else { throw CancellationError() }
                 var put = try makeRequest(upload.uploadUrl.absoluteString, method: "PUT")
                 put.setValue(mime, forHTTPHeaderField: "Content-Type")
                 put.httpBody = bytes
-                _ = try await perform(put, retry: true)
+                struct UploadStatus: Decodable { let uploadId: String; let status: String }
+                let putData = try await perform(put, retry: true)
+                let putReply = try Wire.decoder.decode(Envelope<UploadStatus>.self, from: putData)
+                guard putReply.ok, putReply.data.uploadId == upload.uploadId, putReply.data.status == "ready" else {
+                    throw ClientError.invalidResponse
+                }
                 uploadId = upload.uploadId
                 defaults.set(uploadId, forKey: readyKey)
             }
             guard sessionEpoch == epoch else { throw CancellationError() }
+            let format = Self.fileFormat(name: name, mime: mime)
             let item: Fields = ["task_id": .string(topic), "action": "create", "data": .object([
-                "name": .string(name), "kind": "upload", "upload_id": .string(uploadId)])]
-            let entry = try await write(Entry.self, scope: scope, workspace: workspace, route: "tasks/files", item: item)
+                "file_name": .string(name), "file_format": .string(format), "upload_id": .string(uploadId)])]
+            let entry: Entry = try await submit("/v1/tasks/files", item: item, operationID: operation.id + ".bind")
             defaults.removeObject(forKey: readyKey)
             forget(operation.key)
             return entry
@@ -324,12 +354,19 @@ final class TaskrossAPI {
         }
     }
 
+    nonisolated static func fileFormat(name: String, mime: String) -> String {
+        let suffix = (name as NSString).pathExtension.lowercased()
+        let format = suffix.isEmpty ? UTType(mimeType: mime)?.preferredFilenameExtension ?? "" : suffix
+        return format.range(of: "^[a-z0-9][a-z0-9_-]{0,31}$", options: .regularExpression) != nil ? format : ""
+    }
+
     func download(_ entry: Entry) async throws -> Data {
-        guard entry.kind == "upload", let text = entry.url, let url = URL(string: text, relativeTo: Self.origin)?.absoluteURL,
-              Self.isAPIURL(url), ["/v2/files/\(entry.id)", "/v1/files/\(entry.id)"].contains(url.path) else {
+        let path = "/v1/files/\(try Self.pathComponent(entry.id))"
+        guard let file = entry.file, file.uploadId != nil, let url = file.fileUrl?.webURL,
+              Self.isAPIURL(url), url.path == "/v1/files/\(entry.id)", url.query() == nil else {
             throw ClientError.invalidLink
         }
-        var request = try makeRequest(url.absoluteString, method: "GET")
+        var request = try makeRequest(path, method: "GET")
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         return try await perform(request, retry: true)
     }

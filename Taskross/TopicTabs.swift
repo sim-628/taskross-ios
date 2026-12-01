@@ -24,8 +24,6 @@ enum TopicTab: String {
 
 struct TopicTabs<Content: View>: View {
     @Binding var selection: TopicTab
-    @Binding var query: String
-    @Environment(\.colorScheme) private var scheme
     @ViewBuilder let content: (TopicTab) -> Content
 
     var body: some View {
@@ -33,14 +31,13 @@ struct TopicTabs<Content: View>: View {
             TabView(selection: $selection) {
                 ForEach(TopicTab.sections, id: \.self) { tab in
                     Tab(value: tab) {
-                        page(tab)
+                        content(tab)
                     } label: {
                         Label { Text(tab.rawValue).font(.maco(.caption2)) } icon: { icon(tab) }
                     }
                 }
                 Tab(value: TopicTab.search, role: .search) {
-                    page(.search)
-                        .searchable(text: $query, prompt: "搜索当前任务")
+                    content(.search)
                 } label: {
                     Label { Text("搜索") } icon: { icon(.search) }
                 }
@@ -76,25 +73,6 @@ struct TopicTabs<Content: View>: View {
         }
     }
 
-    private func page(_ tab: TopicTab) -> some View {
-        content(tab)
-            .overlay {
-                if scheme == .dark {
-                    VStack(spacing: 0) {
-                        Spacer()
-                        LinearGradient(stops: [.init(color: .clear, location: 0),
-                                               .init(color: Color(white: 0.8), location: 0.43),
-                                               .init(color: Color(white: 0.8), location: 0.70),
-                                               .init(color: .clear, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 104)
-                    }
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-    }
-
     private func icon(_ tab: TopicTab) -> Image {
         let name = tab.symbol(selected: selection == tab)
         let configuration = UIImage.SymbolConfiguration(pointSize: 19, weight: .medium, scale: .medium)
@@ -122,38 +100,5 @@ struct TopicSearchField: View {
         .padding(.horizontal, 16).frame(minHeight: 44).glass(Capsule(), interactive: false)
         .padding(.horizontal, 20).padding(.vertical, 6)
         .onAppear { focused = true }
-    }
-}
-
-struct TopicChatSource: Identifiable {
-    let id: String
-    let title: String
-    let url: URL?
-}
-
-extension TopicDetail {
-    func chatSources(deleted: Bool) -> [TopicChatSource] {
-        var seen = Set<String>()
-        var sources: [TopicChatSource] = []
-        for type in EntryType.allCases {
-            for entry in self[type]?.items ?? [] where (entry.deletedAt != nil) == deleted {
-                guard let source = entry.source, source.system == "agent_session" else { continue }
-                let url = source.webURL
-                let key = url?.absoluteString ?? source.externalId
-                guard seen.insert(key).inserted else { continue }
-                sources.append(TopicChatSource(id: key, title: entry.title ?? entry.name ?? source.externalId, url: url))
-            }
-        }
-        return sources
-    }
-}
-
-extension Entry {
-    func matches(_ query: String) -> Bool {
-        let fields = [title, body, name, description, location, url, source?.externalId,
-                      due?.date, due?.at, time?.startDate, time?.startsAt].compactMap { $0 }
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { term in
-            fields.contains { $0.localizedStandardContains(String(term)) }
-        }
     }
 }

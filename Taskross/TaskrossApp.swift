@@ -26,14 +26,14 @@ struct TaskrossApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
                 if store.awaitingSession {
                     if let note = store.sessionNotice {
                         ContentUnavailableView {
                             Label(note, systemImage: "wifi.exclamationmark")
                         } actions: {
                             Button("重新连接") { Task { await store.resume() } }
-                            Button("打开本机示例空间") { store.continueLocally() }
+                            Button("打开本机示例") { store.continueLocally() }
                         }
                     } else { ProgressView() }
                 } else if store.needsSignIn {
@@ -62,7 +62,7 @@ struct LibraryRoot: View {
     var body: some View {
         if sizeClass == .regular {
             NavigationSplitView {
-                LibraryView(sidebar: true) { selection = $0 }
+                LibraryView { selection = $0 }
                     .navigationSplitViewColumnWidth(min: 285, ideal: 340, max: 430)
             } detail: {
                 if let selection {
