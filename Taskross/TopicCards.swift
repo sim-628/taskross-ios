@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct TaskDescriptionPreview: View {
+    private struct MoreButtonStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
     let text: String
     let showMore: () -> Void
     @State private var collapsedHeight: CGFloat = 0
@@ -25,7 +29,7 @@ struct TaskDescriptionPreview: View {
                                 LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: background, location: 0.25),
                                                        .init(color: background, location: 1)], startPoint: .leading, endPoint: .trailing)
                             }
-                    }.buttonStyle(.plain).accessibilityLabel("Read full task description")
+                    }.buttonStyle(MoreButtonStyle()).accessibilityLabel("Read full task description")
                 }
             }
     }

@@ -45,6 +45,7 @@ struct LibraryView: View {
     @FocusState private var searchFocus: Bool
     @State private var discard: Topic?
     @State private var edit: Topic?
+    var windowTop: CGFloat? = nil
     let open: (String) -> Void
 
     private var pinned: [Topic] {
@@ -62,8 +63,13 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        taskList
-            .overlay(alignment: .topTrailing) { options.padding(.trailing, 16).padding(.top, 1) }
+        GeometryReader { viewport in
+            let toolbarHeight = windowTop.map { max(0, viewport.frame(in: .global).minY - $0) } ?? 0
+            taskList(topMargin: max(0, 55 - toolbarHeight))
+        }
+            .overlay(alignment: .topTrailing) {
+                if windowTop == nil { options.padding(.trailing, 16).padding(.top, 1) }
+            }
             .overlay(alignment: .bottom) { searchControls.padding(.horizontal, 26).padding(.bottom, 6) }
             .overlay(alignment: .bottom) {
                 if let notice = store.notice {
@@ -72,7 +78,11 @@ struct LibraryView: View {
                     }.padding(.horizontal, 16).padding(.bottom, 78)
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(windowTop == nil ? .hidden : .visible, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                if windowTop != nil { ToolbarItem(placement: .topBarTrailing) { options } }
+            }
             .task(id: QueryKey(scope: store.scope, query: store.query, filter: store.filter, revision: store.revision)) {
                 if !store.query.isEmpty { do { try await Task.sleep(for: .milliseconds(220)) } catch { return } }
                 await store.reload()
@@ -92,7 +102,7 @@ struct LibraryView: View {
             }
     }
 
-    private var taskList: some View {
+    private func taskList(topMargin: CGFloat) -> some View {
         List {
             if !store.query.isEmpty {
                 taskRows(store.topics)
@@ -119,7 +129,7 @@ struct LibraryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.top, 55, for: .scrollContent)
+        .contentMargins(.top, topMargin, for: .scrollContent)
         .contentMargins(.bottom, 80, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 92)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
@@ -151,7 +161,13 @@ struct LibraryView: View {
                 Button { sheet = .groups } label: { Label("分组", systemImage: "folder") }
                 Button { store.filter = .deleted } label: { Label("最近删除", systemImage: "trash") }
             }
-        } label: { RoundIcon(symbol: "line.3.horizontal.decrease", diameter: 44) }
+        } label: {
+            if #available(iOS 26, *), windowTop != nil {
+                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 17, weight: .medium))
+            } else {
+                RoundIcon(symbol: "line.3.horizontal.decrease", diameter: 44)
+            }
+        }
         .accessibilityLabel("显示选项").accessibilityIdentifier("library.options")
     }
 

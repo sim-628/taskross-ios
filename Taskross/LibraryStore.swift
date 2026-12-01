@@ -354,7 +354,28 @@ final class LibraryStore {
 
     func detail(_ id: String, deleted: Bool = false, categories: [EntryType] = EntryType.allCases,
                 after: [EntryType: String] = [:]) async throws -> TopicDetail {
-        guard !isLocal else { return try local.detail(id, deleted: deleted, categories: categories) }
+        guard !isLocal else {
+            #if DEBUG
+            let environment = ProcessInfo.processInfo.environment
+            if environment["TASKROSS_UI_TEST_LIBRARY"] != nil {
+                if environment["TASKROSS_UI_TEST_SLOW_DETAIL"] == "1", categories == EntryType.allCases {
+                    try await Task.sleep(for: .seconds(5))
+                }
+                if let pageSize = Int(environment["TASKROSS_UI_TEST_DETAIL_PAGE_SIZE"] ?? ""), pageSize > 0 {
+                    var detail = try local.detail(id, deleted: deleted, categories: categories)
+                    for category in categories {
+                        guard let items = detail[category]?.items else { continue }
+                        let offset = max(0, after[category].flatMap(Int.init) ?? 0)
+                        let page = Array(items.dropFirst(offset).prefix(pageSize))
+                        let end = offset + page.count
+                        detail[category] = RecordPage(items: page, nextCursor: end < items.count ? String(end) : nil)
+                    }
+                    return detail
+                }
+            }
+            #endif
+            return try local.detail(id, deleted: deleted, categories: categories)
+        }
         let current = scope
         let cursors = Dictionary(uniqueKeysWithValues: after.map { ($0.key.rawValue, JSONValue.string($0.value)) })
         let detail = try await api.fetch(id: id, categories: categories, cursors: cursors, deleted: deleted)

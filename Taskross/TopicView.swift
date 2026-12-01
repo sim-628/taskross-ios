@@ -96,8 +96,9 @@ struct TopicView: View {
         guard let loadedID else { return nil }
         if case .records(let type) = information { return TopicPaging(token: loadedID, categories: [type]) }
         let categories: [EntryType] = switch tab {
-        case .task, .chats: [.threads]
-        case .files: [.files, .references]
+        case .task: [.threads, .files, .references]
+        case .chats: [.threads]
+        case .files: [.files]
         case .search: query.trimmed.isEmpty ? [] : EntryType.allCases
         }
         return TopicPaging(token: loadedID, categories: categories)
@@ -175,7 +176,6 @@ struct TopicView: View {
                 }
             }
         }
-        .overlay { initialProgress }
         .background(Color(uiColor: .systemBackground))
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
@@ -189,6 +189,8 @@ struct TopicView: View {
                 if destination == .task { overview }
                 else { recordsPage(destination) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { initialProgress }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let note {
                     Button { Task { await load() } } label: {
@@ -258,7 +260,7 @@ struct TopicView: View {
                         } label: { Label("添加记录", systemImage: "plus") }
                     case .chats: addEntryButton(.threads)
                     case .files:
-                        Section { addEntryButton(.files); addEntryButton(.references); importButton }
+                        Section { addEntryButton(.files); importButton }
                     case .search: EmptyView()
                     }
                 }
@@ -293,14 +295,16 @@ struct TopicView: View {
 
     @ViewBuilder private func compactSection(_ type: EntryType) -> some View {
         let items = visibleItems(type)
+        let overflow = items.count - 2
         let pending = detail?[type]?.nextCursor != nil
         if !items.isEmpty || pending {
             VStack(alignment: .leading, spacing: 12) {
                 sectionTitle(type.label)
                 ForEach(items.prefix(2)) { entry in recordRow(entry) }
-                if items.count > 2 || pending {
+                if overflow > 0 && (!pending || note != nil) {
                     Button { information = .records(type) } label: {
-                        Text(pending ? "…" : "+\(items.count - 2)").font(.maco(.caption2).weight(.semibold))
+                        Text("+\(overflow)").font(.maco(.caption2).weight(.semibold))
+                            .lineLimit(1).minimumScaleFactor(0.5)
                             .foregroundStyle(Color(uiColor: .systemBackground))
                             .frame(width: 28, height: 28).background(.primary, in: Circle())
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -308,6 +312,7 @@ struct TopicView: View {
                     .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, -34)
                     .accessibilityLabel("Show all \(type.label)")
+                    .accessibilityValue("+\(overflow)")
                 }
             }
         }
@@ -317,25 +322,15 @@ struct TopicView: View {
         Text(title).font(.maco(.headline, size: 17).weight(.semibold)).accessibilityAddTraits(.isHeader)
     }
 
-    private var filesAndLinks: [Entry] {
-        let files = visibleItems(.files)
-        var added = Set(files.compactMap { $0.file?.fileUrl?.webURL })
-        let links = visibleItems(.references).filter { entry in
-            guard case .reference(let reference) = entry.content, let url = reference.referenceSource.webURL else { return false }
-            return added.insert(url).inserted
-        }
-        return files + links
-    }
-
     @ViewBuilder private func recordsPage(_ destination: TopicTab) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 17) {
                 if let detail {
                     switch destination {
                     case .files:
-                        timeline(filesAndLinks, categories: [.files, .references], empty: "暂无文件或网页链接", icon: TopicTab.files.symbol())
+                        timeline(visibleItems(.files), category: .files, empty: "暂无文件或文件链接", icon: TopicTab.files.symbol())
                     case .chats:
-                        timeline(visibleItems(.threads), categories: [.threads], empty: "暂无关联对话", icon: TopicTab.chats.symbol())
+                        timeline(visibleItems(.threads), category: .threads, empty: "暂无关联对话", icon: TopicTab.chats.symbol())
                     case .search:
                         if !query.trimmed.isEmpty { searchResults(detail) }
                     case .task: EmptyView()
@@ -344,7 +339,6 @@ struct TopicView: View {
             }
             .frame(maxWidth: 700, alignment: .leading).padding(24).frame(maxWidth: .infinity)
         }
-        .overlay { initialProgress }
         .background(Color(uiColor: .systemBackground))
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await load() }
@@ -361,7 +355,7 @@ struct TopicView: View {
         }
     }
 
-    @ViewBuilder private func timeline(_ entries: [Entry], categories: [EntryType], empty: String, icon: String) -> some View {
+    @ViewBuilder private func timeline(_ entries: [Entry], category: EntryType, empty: String, icon: String) -> some View {
         let calendar = Calendar.current
         let days = Dictionary(grouping: entries) { $0.displayDate.map(calendar.startOfDay(for:)) }
         ForEach(days.keys.sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) }, id: \.self) { day in
@@ -370,7 +364,7 @@ struct TopicView: View {
                 ForEach(days[day, default: []].sorted(by: timelineOrder)) { entry in recordRow(entry) }
             }
         }
-        if categories.contains(where: { detail?[$0]?.nextCursor != nil }) {
+        if detail?[category]?.nextCursor != nil {
             if note == nil { ProgressView().frame(maxWidth: .infinity) }
         } else if entries.isEmpty { ContentUnavailableView(empty, systemImage: icon) }
     }
@@ -454,7 +448,7 @@ struct TopicView: View {
                 .buttonStyle(.plain).disabled(busy)
         case .file(let file):
             if let url = file.webpage {
-                websiteRow(url: url, title: file.fileName, canOpen: canOpen, filesStyle: true)
+                websiteRow(url: url, title: file.fileName, canOpen: canOpen)
             } else if file.uploadId != nil || file.fileUrl?.webURL != nil {
                 Button {
                     if file.uploadId == nil, let url = file.fileUrl?.webURL { openURL(url) }
@@ -464,19 +458,18 @@ struct TopicView: View {
             } else { FileCard(file: file, title: entry.headline) }
         case .reference(let reference):
             if let url = reference.referenceSource.webURL {
-                websiteRow(url: url, title: nil, canOpen: canOpen, filesStyle: tab == .files)
+                websiteRow(url: url, title: nil, canOpen: canOpen)
             } else {
                 Label(reference.referenceSource, systemImage: "text.alignleft")
+                    .font(AttachmentCardLabels.titleFont)
                     .padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
                     .taskCardSurface(Color("FileCardSurface")).textSelection(.enabled)
             }
         }
     }
 
-    private func websiteRow(url: URL, title: String?, canOpen: Bool, filesStyle: Bool) -> some View {
-        Button { openURL(url) } label: {
-            LinkCard(url: url, title: title, titleFont: filesStyle ? FileCard.titleFont : .maco(.body, size: 17).weight(.medium))
-        }
+    private func websiteRow(url: URL, title: String?, canOpen: Bool) -> some View {
+        Button { openURL(url) } label: { LinkCard(url: url, title: title) }
             .buttonStyle(.plain).disabled(!canOpen)
     }
 

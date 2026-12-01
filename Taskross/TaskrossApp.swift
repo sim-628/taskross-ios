@@ -76,11 +76,13 @@ struct LibraryRoot: View {
                 if selection == nil { selection = first }
             }
         } else {
-            NavigationStack(path: $path) {
-                LibraryView { path.append($0) }
-                    .navigationDestination(for: String.self) { id in
-                        TopicView(id: id) { if !path.isEmpty { path.removeLast() } }
-                    }
+            GeometryReader { window in
+                NavigationStack(path: $path) {
+                    LibraryView(windowTop: window.frame(in: .global).minY) { path.append($0) }
+                        .navigationDestination(for: String.self) { id in
+                            TopicView(id: id) { if !path.isEmpty { path.removeLast() } }
+                        }
+                }
             }
         }
     }

@@ -234,7 +234,6 @@ private final class LinkPreviewCache {
 struct LinkCard: View {
     let url: URL
     var title: String?
-    var titleFont: Font = .maco(.body, size: 17).weight(.medium)
     @Environment(\.colorScheme) private var scheme
     @State private var preview: LinkPreview?
 
@@ -249,19 +248,12 @@ struct LinkCard: View {
                     Image(uiImage: icon).resizable().scaledToFit().frame(width: 24, height: 24).clipShape(.rect(cornerRadius: 5))
                 } else {
                     Image("WebsiteMark").resizable().scaledToFit().frame(width: 19, height: 19)
+                        .foregroundStyle(ink ?? Color("FileCardTitle"))
                 }
             }
             .frame(width: 32, height: 40).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(titleFont)
-                if label != host {
-                    Text(host).font(.maco(.subheadline, size: 15))
-                        .foregroundStyle(ink ?? Color("FileCardSecondary"))
-                }
-            }
-            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            AttachmentCardLabels(title: label, subtitle: label == host ? nil : host, ink: ink)
         }
-        .foregroundStyle(ink ?? Color("FileCardTitle"))
         .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 14)
         .frame(minHeight: 72)
         .taskCardSurface(colors?.color ?? Color("FileCardSurface"))

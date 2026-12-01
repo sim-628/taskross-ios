@@ -2,12 +2,15 @@ import XCTest
 
 @MainActor
 final class TaskrossUITests: XCTestCase {
-    private func launch(dark: Bool = false, guest: Bool = true) -> XCUIApplication {
+    private func launch(dark: Bool = false, guest: Bool = true, slowDetail: Bool = false,
+                        detailPageSize: Int? = nil) -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["TASKROSS_UI_TEST_LIBRARY"] = UUID().uuidString
         if dark { app.launchEnvironment["TASKROSS_UI_TEST_APPEARANCE"] = "dark" }
+        if slowDetail { app.launchEnvironment["TASKROSS_UI_TEST_SLOW_DETAIL"] = "1" }
+        if let detailPageSize { app.launchEnvironment["TASKROSS_UI_TEST_DETAIL_PAGE_SIZE"] = String(detailPageSize) }
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         if guest {
@@ -53,6 +56,78 @@ final class TaskrossUITests: XCTestCase {
         add(attachment)
     }
 
+    func testInitialTaskLoadingIndicatorIsCentered() {
+        let app = launch(slowDetail: true)
+        let task = app.buttons["topic.example.screening"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        task.tap()
+
+        let loading = app.descendants(matching: .any)["detail.loading"].firstMatch
+        XCTAssertTrue(loading.waitForExistence(timeout: 3))
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let tabs = app.tabBars.firstMatch
+        let bottom = tabs.exists ? tabs.frame.minY : app.toolbars.containing(.button, identifier: "Files").firstMatch.frame.minY
+        let frame = loading.frame
+        snapshot("Taskross-Task-Loading", app)
+        XCTAssertEqual(frame.midX, app.frame.midX, accuracy: 1)
+        XCTAssertEqual(frame.midY, (top + bottom) / 2, accuracy: 4)
+
+        XCTAssertTrue(app.staticTexts["detail.heading"].waitForExistence(timeout: 7))
+        XCTAssertFalse(loading.exists)
+    }
+
+    func testReferenceOverflowShowsTheCountFromRemainingPages() {
+        let app = launch(detailPageSize: 2)
+        let wave = app.buttons["topic.example.wave"]
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        wave.tap()
+
+        let files = app.buttons["Show all Files"]
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        XCTAssertEqual(files.value as? String, "+1")
+        let references = app.buttons["Show all References"]
+        XCTAssertFalse(references.exists)
+
+        app.buttons["detail.options"].tap()
+        app.buttons["添加记录"].tap()
+        app.buttons["参考来源"].tap()
+        let source = app.textFields["record.link"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        source.tap()
+        source.typeText("Third source")
+        app.buttons["record.save"].tap()
+
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<3 where !references.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(references.waitForExistence(timeout: 5))
+        XCTAssertEqual(references.value as? String, "+1")
+        snapshot("Taskross-Reference-Overflow", app)
+        references.tap()
+        XCTAssertTrue(app.staticTexts["Third source"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["record.example.wave.museum"].exists)
+    }
+
+    func testTaskSupportsInteractiveBack() {
+        let app = launch()
+        let task = app.buttons["topic.example.screening"]
+        let options = app.buttons["library.options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        let toolbarCenter = options.frame.midY
+        task.tap()
+        XCTAssertTrue(app.staticTexts["detail.heading"].waitForExistence(timeout: 5))
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        XCTAssertEqual(back.frame.midY, toolbarCenter, accuracy: 2)
+
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.48))
+        let partway = edge.withOffset(CGVector(dx: app.frame.width * 0.24, dy: 0))
+        edge.press(forDuration: 0.1, thenDragTo: partway, withVelocity: .slow, thenHoldForDuration: 1.5)
+        XCTAssertTrue(app.staticTexts["detail.heading"].isHittable)
+        edge.press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: app.frame.width * 0.76, dy: 0)))
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        XCTAssertTrue(task.isHittable)
+        XCTAssertEqual(options.frame.midY, toolbarCenter, accuracy: 2)
+    }
+
     func testBrowseArtworkAndReadSource() {
         let app = launch()
         let wave = app.buttons["topic.example.wave"]
@@ -65,7 +140,7 @@ final class TaskrossUITests: XCTestCase {
         let trailing = app.navigationBars.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.midX > app.frame.midX }
         XCTAssertEqual(trailing.map(\.identifier), ["detail.options"])
         snapshot("Taskross-Topic", app)
-        app.buttons["Read full task description"].tap()
+        app.buttons["Read full task description"].press(forDuration: 1)
         XCTAssertTrue(app.buttons["information.close"].waitForExistence(timeout: 5))
         snapshot("Taskross-Description", app)
         app.buttons["information.close"].tap()
@@ -219,9 +294,10 @@ final class TaskrossUITests: XCTestCase {
         XCTAssertTrue(task.images["circle"].exists)
         XCTAssertTrue(chats.images["person.fill"].exists)
         files.tap()
-        XCTAssertTrue(app.buttons["record.example.wave.museum"].waitForExistence(timeout: 5))
         let fileCard = app.buttons["record.example.wave.source"]
         XCTAssertTrue(fileCard.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["record.example.wave.museum"].exists)
+        XCTAssertFalse(app.buttons["record.example.wave.met"].exists)
         XCTAssertEqual(fileCard.frame.height, 72, accuracy: 1)
         XCTAssertEqual(fileCard.frame.width, app.frame.width - 48, accuracy: 1)
         snapshot("Taskross-Files", app)

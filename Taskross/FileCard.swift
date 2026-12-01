@@ -33,13 +33,27 @@ enum FileCardKind: CaseIterable {
     }
 }
 
-struct FileCard: View {
-    static var titleFont: Font { .maco(.subheadline, size: 14) }
+struct AttachmentCardLabels: View {
+    static var titleFont: Font { .maco(.body).weight(.medium) }
 
+    let title: String
+    let subtitle: String?
+    var ink: Color? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(Self.titleFont).foregroundStyle(ink ?? Color("FileCardTitle"))
+            if let subtitle {
+                Text(subtitle).font(.maco(.subheadline)).foregroundStyle(ink ?? Color("FileCardSecondary"))
+            }
+        }
+        .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FileCard: View {
     let file: FileRecord
     let title: String
-    @ScaledMetric(relativeTo: .subheadline) private var titleHeight: CGFloat = 21
-    @ScaledMetric(relativeTo: .footnote) private var captionHeight: CGFloat = 18
 
     private var caption: String {
         let host = file.uploadId == nil ? file.fileUrl?.webURL?.host()?.replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression) : nil
@@ -59,15 +73,7 @@ struct FileCard: View {
     var body: some View {
         HStack(spacing: 12) {
             FilePaperIcon(kind: FileCardKind(file: file)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(Self.titleFont).foregroundStyle(Color("FileCardTitle"))
-                    .frame(minHeight: titleHeight, alignment: .leading)
-                Text(caption)
-                    .font(.maco(.footnote)).foregroundStyle(Color("FileCardSecondary"))
-                    .frame(minHeight: captionHeight, alignment: .leading)
-            }
-            .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+            AttachmentCardLabels(title: title, subtitle: caption)
         }
         .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
